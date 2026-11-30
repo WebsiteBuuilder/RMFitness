@@ -662,6 +662,13 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const tookWin = this.abandoned();
     this.closed = true;
     roomOpened(false);
+    if (this.isHost) {
+      try {
+        localStorage.removeItem(`eds.taken.${this.roomCode}`);
+      } catch {
+        /* no storage */
+      }
+    }
     // a guest leaving before the duel starts gives the seat back
     if (!this.isHost && this.db && !this.started()) void this.db.remove(`${this.base}/guest`).catch(() => {});
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onWake);

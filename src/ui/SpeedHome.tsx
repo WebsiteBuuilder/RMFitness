@@ -395,7 +395,8 @@ export function SpeedHome({
   onSchool,
   onTag,
   onRaid,
-  onExit,
+  onEds,
+  onSwitch,
   go,
   cpus,
   onPickDeck,
@@ -419,7 +420,10 @@ export function SpeedHome({
   onSchool?: () => void;
   onTag?: () => void;
   onRaid?: () => void;
-  onExit: () => void;
+  /** Eternal Duelist Soul, kept as an extra */
+  onEds: () => void;
+  /** signs out, back to the sign-in screen */
+  onSwitch: () => void;
   go: (to: HomeGo) => void;
   /** computer duelists' record names, for the chip help's "still to win today" */
   cpus: string[];
@@ -570,6 +574,8 @@ export function SpeedHome({
             <Tile art="Dark Magician Girl" fy={30} title="Card Legends" sub="Stories told by the cards: earn Duel Chips" onPick={() => onSolo('legends')} />
             <Tile art="Labyrinth Wall" title="Duel Labyrinth" sub="Roguelite runs, a new map every time" onPick={() => onSolo('labyrinth')} />
             <Tile art="Kuriboh" title="Practice Duel" sub="Any deck vs any duelist, no record" onPick={() => onSolo('practice')} />
+            <h2 class="sdh-h">Extras</h2>
+            <Tile art="Red-Eyes B. Dragon" fy={30} title="Eternal Duelist Soul" sub="The 2002 classic: its own cards and saves" onPick={onEds} />
           </>
         )}
 
@@ -652,7 +658,7 @@ export function SpeedHome({
                 ...(canRoom ? [{ label: `Home: ${room ? 'Duelist Room' : 'Plain menu'}`, note: room ? 'your Ace, Mate, trophies and deck in a room' : 'just the tiles, no room', onPick: () => setHomeLook(room ? 'plain' : 'room') }] : []),
                 ...fullscreenItem(fullOn),
                 { label: 'Speed Duel rules', onPick: () => (setSettings(false), setRules(true)) },
-                { label: 'Back to Eternal Duelist Soul', onPick: onExit },
+                { label: 'Switch duelist', note: "change who's playing on this phone", onPick: onSwitch },
               ]}
             />
           </Win>

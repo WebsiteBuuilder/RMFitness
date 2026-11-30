@@ -1,7 +1,7 @@
 {
-  "name": "Eternal Duelist Soul",
-  "short_name": "Duelist Soul",
-  "description": "The Eternal Duelist Soul remake and Speed Duel, on your phone.",
+  "name": "Yu-Gi-Oh! Speed Duel",
+  "short_name": "Speed Duel",
+  "description": "Speed Duel online, on your phone. Eternal Duelist Soul inside as an extra.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
