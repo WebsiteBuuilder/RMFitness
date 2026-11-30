@@ -100,6 +100,21 @@ export class Accounts {
     }
   }
 
+  /**
+   * The duelist who goes by this name (any case): this phone's profiles first, then the shared
+   * accounts. Null when nobody does, or when the server is out of reach and the name isn't on
+   * this phone (then `state` is 'offline').
+   */
+  async findByName(alias: string): Promise<Tile | null> {
+    const a = alias.trim().toLowerCase();
+    if (!a) return null;
+    const mine = this.localTiles().find((t) => t.kind === 'local' && t.p.alias.trim().toLowerCase() === a);
+    if (mine) return mine;
+    if (!this.backend) return null;
+    const fresh = await this.tiles(); // a fresh list, so a duelist made on another phone a minute ago is found
+    return fresh.find((t) => t.kind === 'cloud' && t.d.alias.trim().toLowerCase() === a) ?? null;
+  }
+
   /** Is this duelist name used by someone else (on this phone or in the shared accounts)? */
   aliasTaken(alias: string, except?: Profile): boolean {
     const a = alias.trim().toLowerCase();

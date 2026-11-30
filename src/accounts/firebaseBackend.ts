@@ -8,7 +8,10 @@ import type { FirebaseApp, FirebaseOptions } from 'firebase/app';
 import type { Auth } from 'firebase/auth';
 import type { Database } from 'firebase/database';
 import { CloudFail, type BackupEntry, type CloudBackend, type CloudDuelist, type CloudSave, type DuelistMeta } from './backend';
-import { phoneApp, phoneUid } from '../sync/cloud';
+import { RELAY_LOGIN, phoneApp, phoneUid } from '../sync/cloud';
+
+/** what the sign-in screen needs of each duelist in the list */
+const LIST_FIELDS = ['alias', 'login', 'name', 'color', 'created'] as const;
 
 function fail(e: unknown): CloudFail {
   const code = (e as { code?: string })?.code ?? '';
@@ -55,12 +58,29 @@ export class FirebaseBackend implements CloudBackend {
     const { db } = await this.init();
     const { ref, get } = await import('firebase/database');
     try {
-      const snap = await get(ref(db, 'duelists'));
-      const v = (snap.val() ?? {}) as Record<string, Omit<CloudDuelist, 'uid'>>;
+      const emu = typeof location !== 'undefined' && new URLSearchParams(location.search).has('emu');
+      let v: Record<string, Partial<Omit<CloudDuelist, 'uid'>>>;
+      if (emu || !this.config.databaseURL) {
+        v = (await get(ref(db, 'duelists'))).val() ?? {};
+      } else {
+        // Only each duelist's few name fields: the list also holds the shared online account's
+        // entry with every room and chat under it, which a sign-in must never download.
+        const res = await fetch(`${this.config.databaseURL}/duelists.json?shallow=true`);
+        if (!res.ok) throw Object.assign(new Error(`duelist list ${res.status}`), { code: 'unavailable' });
+        const uids = Object.keys(((await res.json()) as Record<string, unknown> | null) ?? {});
+        const rows = await Promise.all(
+          uids.map(async (uid) => {
+            const vals = await Promise.all(LIST_FIELDS.map((f) => get(ref(db, `duelists/${uid}/${f}`)).then((s) => s.val())));
+            return [uid, Object.fromEntries(LIST_FIELDS.map((f, i) => [f, vals[i]]))] as const;
+          }),
+        );
+        v = Object.fromEntries(rows);
+      }
       return Object.entries(v)
-        .filter(([, d]) => d && typeof d.login === 'string' && typeof d.alias === 'string')
-        .map(([uid, d]) => ({ uid, alias: d.alias, name: d.name ?? d.alias, color: d.color ?? '#2f7fe0', login: d.login, created: d.created ?? 0 }));
+        .filter(([, d]) => d && typeof d.login === 'string' && typeof d.alias === 'string' && d.login !== RELAY_LOGIN)
+        .map(([uid, d]) => ({ uid, alias: d.alias!, name: d.name ?? d.alias!, color: d.color ?? '#2f7fe0', login: d.login!, created: d.created ?? 0 }));
     } catch (e) {
+      if (e instanceof TypeError) throw new CloudFail('offline'); // fetch with no connection
       throw fail(e);
     }
   }
