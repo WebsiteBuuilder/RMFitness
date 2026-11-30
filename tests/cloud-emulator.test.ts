@@ -73,6 +73,7 @@ async function main() {
     check(await no(a.set('net/rooms', null)), 'or every room at once');
     check(await no(a.set('net/gc/all/x', { f: 'a', n: 'A', t: 'x'.repeat(500), at: 1 })), 'an oversized chat line is refused');
     check(await no(a.set('net/rooms/ABCD/log/0/0', 'x'.repeat(50000))), 'an oversized move is refused');
+    const c3 = await phone();
     // rooms belong to their host: another phone can't write its moves, take it over or delete it
     const own = 'O' + code().slice(0, 3);
     await a.transaction(`net/rooms/${own}/meta`, () => ({ host: a.uid, at: a.now }));
@@ -81,9 +82,14 @@ async function main() {
     check(await no(b.set(`net/rooms/${own}/meta`, { host: b.uid, at: 1 })), 'or take it over');
     check(await no(b.remove(`net/rooms/${own}`)), 'or delete it');
     check(await no(b.set(`net/rooms/${own}/left`, 'someone-else')), 'or claim a win in someone else\'s name');
-    check(!(await no(b.set(`net/rooms/${own}/in/k1`, '{}'))), 'but it can propose a move');
+    check(await no(b.set(`net/rooms/${own}/in/k1`, '{}')), 'a phone not seated in it cannot propose moves');
+    check(!(await no(b.set(`net/rooms/${own}/guest`, b.uid))) && !(await no(b.set(`net/rooms/${own}/in/k1`, '{}'))), 'the guest takes the second seat and proposes moves');
+    check(await no(c3.set(`net/rooms/${own}/guest`, c3.uid)), 'a third phone cannot take the seat');
+    check(await no(c3.set(`net/rooms/${own}/quit`, c3.uid)), 'or end the duel for them');
+    check(await no(c3.set(`net/rooms/${own}/beat/g`, { n: 0 })), 'or beat for the guest');
+    check(await no(c3.get('net/rooms')), 'live rooms cannot be listed');
     await a.remove(`net/rooms/${own}`);
-    check(await no(get(ref(odb, 'net'))) && (await no(a.get('net'))), 'nobody downloads all of online play in one go');
+    check(await no(a.get('net')), 'nobody downloads all of online play in one go');
     // the names index: a name points at the duelist who claimed it, and only they can change it
     const nameApp = (k: string) => {
       const app = initializeApp({ apiKey: 'demo-key', projectId: 'demo-eds', databaseURL: 'http://127.0.0.1:9000?ns=demo-eds-default-rtdb' }, k);
@@ -235,7 +241,8 @@ async function main() {
   await wait(14000);
   check(back.status !== 'error' && /to rejoin/.test(back.detail), "and waits on the host's clock instead of \"no room\"");
   // the host took the abandoned win meanwhile: the guest is told
-  await c2.set(`net/rooms/${room}/left`, c2.uid);
+  a.on();
+  await a.set(`net/rooms/${room}/left`, a.uid);
   check(await until(() => back.status === 'error') && /took the win/.test(back.detail), 'the phone that walked away hears the other took the win');
   back.close();
   a.on();

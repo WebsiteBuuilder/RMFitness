@@ -7,6 +7,7 @@ export const NET_NO_ROOM = 'No room with that code. Check the 4 letters, or crea
 export const NET_UNREACHABLE = "Can't reach the online server. Check your Wi-Fi or mobile data.";
 export const NET_HOST_LEFT = 'Your opponent left the room.';
 export const NET_TAKEN = 'That room code is already in use. Create a new room.';
+export const NET_FULL = 'That room already has two duelists. Ask for a new room code.';
 
 export const NET_THEY_QUIT = 'Your opponent left the duel. The win is yours.';
 export const NET_TOOK_WIN = 'Your opponent took the win. You were gone over two minutes, so the duel went to them.';
@@ -390,7 +391,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       // the guest is missing moves this phone has: one of its writes got lost on the way, write them again
       // (only when its count has stood still a while, behind moves logged well before that: a busy
       // exchange, where its beat is simply a few seconds old, writes nothing again)
-      if (b.n < this.events.length && now - this.otherMovedAt >= REPAIR_MS && now - (this.events[b.n]?.ts ?? now) >= REPAIR_MS) {
+      if (this.otherHere && b.n < this.events.length && now - this.otherMovedAt >= REPAIR_MS && now - (this.events[b.n]?.ts ?? now) >= REPAIR_MS) {
         if (now - this.repairSince >= REPAIR_MS) {
           this.repairSince = now;
           for (const ev of this.events.slice(b.n, b.n + 60)) this.write(`${this.base}/log/${this.ep}/${ev.seq}`, JSON.stringify(ev));
@@ -447,6 +448,12 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const run = this.run;
     let mine = false;
     // a room code is free when nobody hosts it, it's ours, or it's an old one
+    const before = (await db.get(`${this.base}/meta`)) as Meta;
+    if (run !== this.run) return;
+    const free = !before?.host || (typeof before.at === 'number' && db.serverNow() - before.at >= 6 * 3600_000);
+    // someone else's old room: cleared out first, so a guest can't arrive between taking it and tidying it
+    if (free && before?.host !== db.uid) await db.remove(this.base).catch(() => {});
+    if (run !== this.run) return;
     const got = await db.transaction(`${this.base}/meta`, (cur) => {
       const m = cur as Meta;
       mine = m?.host === db.uid;
@@ -465,7 +472,8 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       if (this.events.length > 0) this.everLinked = true;
       this.emit();
     } else if (!mine) {
-      await Promise.all([db.set(`${this.base}/ep`, this.ep), db.remove(`${this.base}/log`), db.remove(`${this.base}/in`), db.remove(`${this.base}/guestOn`).catch(() => {})]);
+      // (a fresh room: emptied above, before it was taken)
+      await db.set(`${this.base}/ep`, this.ep);
     }
     if (run !== this.run) return;
     // events sent before the room was open
@@ -513,8 +521,9 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     }
     try {
       // (the service's index hands over only the old rooms; the older shared account has none, so it reads them all)
-      const old = db.serverNow() - 6 * 3600_000;
-      const rooms = ((cloudHome() === 'root' && db.upTo ? await db.upTo('net/rooms', 'meta/at', old) : await db.get('net/rooms')) ?? {}) as Record<string, { meta?: Meta }>;
+      // (the rules only hand out rooms over 6 hours old, 20 at a time: live rooms can't be listed)
+      const old = db.serverNow() - 6 * 3600_000 - 60_000;
+      const rooms = ((cloudHome() === 'root' && db.upTo ? await db.upTo('net/rooms', 'meta/at', old, 20) : await db.get('net/rooms')) ?? {}) as Record<string, { meta?: Meta }>;
       for (const [code, r] of Object.entries(rooms)) {
         const at = r?.meta?.at;
         if (code !== this.roomCode && (typeof at !== 'number' || db.serverNow() - at > 6 * 3600_000)) void db.remove(`net/rooms/${code}`).catch(() => {});
@@ -534,6 +543,11 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       this.later(LOOK_MS, () => void this.joinAsGuest(db, since).catch(() => this.fail(NET_UNREACHABLE)));
       return;
     }
+    // the room's second seat: this phone's from now on (the rules let only its holder move for the guest)
+    const me = db.uid;
+    const seated = await db.transaction(`${this.base}/guest`, (cur) => (cur === null || cur === me ? me : undefined));
+    if (run !== this.run) return;
+    if (!seated) return this.fail(NET_FULL);
     // a room whose host never shows up is an old one
     this.later(FIND_MS, () => !this.everLinked && this.fail(NET_NO_ROOM));
     this.unsubs.push(

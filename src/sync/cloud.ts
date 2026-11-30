@@ -38,8 +38,8 @@ export interface Db {
   serverNow(): number;
   /** drops the connection and opens it again at once (after a phone wakes up, or Rejoin) */
   kick?(): void;
-  /** the children whose `child` value is at most `max` (an index on the service keeps it from reading the rest) */
-  upTo?(path: string, child: string, max: number): Promise<Record<string, unknown> | null>;
+  /** the first `n` children whose `child` value is at most `max` (an index on the service keeps it from reading the rest) */
+  upTo?(path: string, child: string, max: number, n: number): Promise<Record<string, unknown> | null>;
   /** follows the `n` children with the highest `child` value */
   onTop?(path: string, child: string, n: number, cb: (v: unknown) => void, err?: (e: Error) => void): () => void;
   /** lets the connection go (a phone idle in the background) or opens it again */
@@ -223,7 +223,7 @@ export async function makeDb(db: Database, uid: string, relay: string | null): P
       fb.goOffline(db);
       fb.goOnline(db);
     },
-    upTo: async (p, child, max) => (await fb.get(fb.query(r(p), fb.orderByChild(child), fb.endAt(max)))).val(),
+    upTo: async (p, child, max, n) => (await fb.get(fb.query(r(p), fb.orderByChild(child), fb.endAt(max), fb.limitToFirst(n)))).val(),
     onTop: (p, child, n, cb, err) => fb.onValue(fb.query(r(p), fb.orderByChild(child), fb.limitToLast(n)), (s) => cb(s.val()), err),
     idle: (off) => (off ? fb.goOffline(db) : fb.goOnline(db)),
   };
