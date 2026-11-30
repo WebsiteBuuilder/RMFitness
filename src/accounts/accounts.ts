@@ -100,6 +100,32 @@ export class Accounts {
     }
   }
 
+  /**
+   * The duelist who goes by this name (any case): this phone's profiles first, then the shared
+   * accounts. Null when nobody does, or when the server is out of reach and the name isn't on
+   * this phone (then `state` is 'offline').
+   */
+  async findByName(alias: string): Promise<Tile | null> {
+    const a = alias.trim().toLowerCase();
+    if (!a) return null;
+    const named = (x: string) => x.trim().toLowerCase() === a;
+    const mine = this.localTiles().find((t) => t.kind === 'local' && named(t.p.alias));
+    if (mine) return mine;
+    if (!this.backend) return null;
+    // the list the screen already loaded first; a fresh one only for a name it doesn't hold
+    // (a duelist made or renamed on another phone a minute ago)
+    let d = this.cloudList?.find((x) => named(x.alias));
+    if (!d) {
+      await this.tiles();
+      d = this.cloudList?.find((x) => named(x.alias));
+    }
+    if (!d) return null;
+    const uid = d.uid;
+    const local = loadProfiles().find((p) => p.uid === uid);
+    // renamed on another phone: this phone still has them under their old name
+    return local ? { kind: 'local', p: local, firstTime: this.firstTime(local) } : { kind: 'cloud', d };
+  }
+
   /** Is this duelist name used by someone else (on this phone or in the shared accounts)? */
   aliasTaken(alias: string, except?: Profile): boolean {
     const a = alias.trim().toLowerCase();
@@ -138,6 +164,8 @@ export class Accounts {
       }
       this.state = 'on';
       await setLock(p.id, pw, this.st); // the password may have changed on another phone
+      const d = this.cloudList?.find((x) => x.uid === p.uid);
+      if (d && d.alias !== p.alias) updateProfile(p.id, p.name === p.alias ? d.alias : p.name, d.alias); // renamed on another phone
       const pulled = await this.reconcile(p);
       return { ok: true, p: loadProfiles().find((x) => x.id === p.id) ?? p, note: pulled ? 'pulled' : undefined };
     }

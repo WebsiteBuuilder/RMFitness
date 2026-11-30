@@ -1,0 +1,571 @@
+/* The sign-in screen: a Master Duel style card on a dark field with one slow gold glow.
+   Cheap on a mid-range phone: one rotating gradient layer (compositor only), no blur filters
+   on moving layers, and everything stops for "reduce motion". */
+.login {
+  --lg-gold: #f2c14e;
+  --lg-gold2: #ffe39a;
+  --lg-ink: #eef2ff;
+  --lg-dim: #a9b5da;
+  --lg-line: #2f4580;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  justify-content: center;
+  gap: 14px;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse 120% 60% at 50% 0%, #22357a 0%, transparent 70%),
+    radial-gradient(ellipse 90% 50% at 50% 110%, #3a1450 0%, transparent 70%),
+    #070b1d;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  color: var(--lg-ink);
+}
+
+/* a slow golden ring behind the logo, like a Millennium Item catching the light */
+.login-glow {
+  position: absolute;
+  z-index: -1;
+  top: -30vmax;
+  left: 50%;
+  width: 90vmax;
+  height: 90vmax;
+  margin-left: -45vmax;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, #f2c14e66 40deg, transparent 90deg, transparent 180deg, #6f8cff26 220deg, transparent 270deg);
+  mask: radial-gradient(circle, transparent 30%, #000 44%, #000 54%, transparent 68%);
+  -webkit-mask: radial-gradient(circle, transparent 30%, #000 44%, #000 54%, transparent 68%);
+  animation: login-spin 24s linear infinite !important;
+  will-change: transform;
+  pointer-events: none;
+}
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- logo ---------- */
+.login-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  animation: login-drop 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.2) both !important;
+}
+.ll-top {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.32em;
+  color: #ff6b5a;
+  text-shadow: 0 1px 0 #000;
+  margin-bottom: 6px;
+}
+.ll-main {
+  position: relative;
+  font-size: clamp(34px, 11vw, 52px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  color: var(--lg-gold);
+  background: linear-gradient(180deg, var(--lg-gold2) 0%, var(--lg-gold) 48%, #b9821f 52%, #f2c14e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 0 #5a1a12) drop-shadow(0 0 14px #f2c14e55);
+  padding: 0 6px;
+}
+/* one shine across the logo as the screen opens */
+.ll-main::after {
+  content: 'SPEED DUEL';
+  position: absolute;
+  inset: 0;
+  padding: 0 6px;
+  background: linear-gradient(105deg, transparent 40%, #fffbe6 50%, transparent 60%) no-repeat;
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: login-shine 1.1s 0.35s ease-out both;
+}
+@keyframes login-shine {
+  to {
+    background-position: -120% 0;
+  }
+}
+.ll-sub {
+  margin-top: 8px;
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--lg-dim);
+}
+@keyframes login-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+}
+
+/* ---------- the card ---------- */
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  text-align: left;
+  padding: 6px 18px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #17244aee 0%, #0d1530f2 100%);
+  border: 1px solid var(--lg-line);
+  box-shadow:
+    0 0 0 1px #f2c14e22 inset,
+    0 18px 40px #000a;
+  animation: login-rise 0.38s 0.06s cubic-bezier(0.2, 0.9, 0.3, 1) both !important;
+}
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+.login-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 -18px 10px;
+  border-bottom: 1px solid var(--lg-line);
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+}
+.login-tabs button {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--lg-dim);
+  background: none;
+  border: 0;
+  min-height: 48px;
+  padding: 12px 8px 10px;
+}
+.login-tabs button.on {
+  color: var(--lg-ink);
+}
+.login-tab-bar {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 50%;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(90deg, #b9821f, var(--lg-gold2), #b9821f);
+  box-shadow: 0 0 10px #f2c14e88;
+  transition: transform 0.2s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.login-tab-bar.right {
+  transform: translateX(100%);
+}
+.login-join {
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f2c14e1c;
+  color: var(--lg-gold2);
+  font-size: 13px;
+}
+
+/* duelists already on this phone */
+.login-chips {
+  margin: 2px 0 4px;
+}
+.login-chips-label {
+  display: block;
+  font-size: 12px;
+  color: var(--lg-dim);
+  margin-bottom: 6px;
+}
+.login-chip-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+.login-chip-row::-webkit-scrollbar {
+  display: none;
+}
+.login-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+  min-height: 44px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-line);
+  background: #0b1430;
+  color: var(--lg-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.login-chip > span:not(.pavatar) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.login-chip .pavatar.small {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  box-shadow: none;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #0008;
+}
+.login-chip em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--lg-gold);
+  color: #3a1f00;
+}
+.login-chip.on {
+  border-color: var(--lg-gold);
+  background: #f2c14e1f;
+}
+.login-chip:active {
+  transform: scale(0.97);
+}
+
+/* fields: modern rounded boxes in the card */
+.login .pfield {
+  margin: 10px 0;
+}
+.login .pfield > span:first-child {
+  font-size: 13px;
+  color: var(--lg-dim);
+  margin-bottom: 5px;
+}
+.login .pfield input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--lg-line);
+  background: #070d22;
+  color: var(--lg-ink);
+  font-size: 16px; /* keeps iOS from zooming in */
+  box-shadow: none;
+  outline: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.login .pfield input:focus {
+  border-color: var(--lg-gold);
+  box-shadow: 0 0 0 3px #f2c14e33;
+}
+.login .pw-eye {
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--lg-line);
+  background: #0b1430;
+  color: var(--lg-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+.login .pfield .pw-case {
+  font-size: 12px;
+}
+.login-err {
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ff5a5a1c;
+  border: 1px solid #ff5a5a55;
+  color: #ffb3b3;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* the big button */
+.login-go {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #2a1600;
+  background: linear-gradient(180deg, var(--lg-gold2) 0%, var(--lg-gold) 55%, #c98d1e 100%);
+  box-shadow:
+    0 2px 0 #7a4c0c,
+    0 8px 20px #f2c14e40;
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s,
+    opacity 0.15s;
+}
+.login-go:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 0 0 #7a4c0c,
+    0 4px 12px #f2c14e40;
+}
+.login-go:disabled {
+  opacity: 0.6;
+}
+.login-hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--lg-dim);
+  text-align: center;
+}
+
+.login .who-net {
+  margin: 0;
+  font-size: 13px;
+}
+.login-manage {
+  font: inherit;
+  font-size: 13px;
+  color: var(--lg-dim);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+
+/* switching tabs: the fields slide in; errors drop in */
+.login-fields {
+  animation: login-fade 0.18s ease-out both;
+}
+@keyframes login-fade {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.login-err {
+  animation: login-err-in 0.16s ease-out both;
+}
+@keyframes login-err-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.login-go.busy {
+  opacity: 1 !important;
+}
+.login-spin {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+  border-radius: 50%;
+  border: 3px solid #2a160044;
+  border-top-color: #2a1600;
+  animation: login-spin 0.7s linear infinite;
+}
+
+/* the password box: the eye sits inside it, on the right */
+.login .pfield .pw-row {
+  position: relative;
+  display: block;
+}
+.login .pfield .pw-row input {
+  padding-right: 50px;
+}
+.login .pw-eye {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  min-width: 0;
+  min-height: 0;
+  width: 46px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 10px 10px 0;
+  background: none;
+  color: var(--lg-dim);
+}
+.login .pw-eye:active {
+  color: var(--lg-gold);
+}
+
+/* the manage sheet: one row per duelist */
+.login-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 2px;
+}
+.login-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-line);
+  background: #0b1430;
+  color: var(--lg-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+.login-row > span:not(.pavatar) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.login-row i {
+  font-style: normal;
+  font-size: 22px;
+  color: var(--lg-dim);
+}
+.login-row .pavatar.small,
+.login .overlay .pform-head .pavatar.small {
+  width: 36px;
+  height: 36px;
+  font-size: 15px;
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  box-shadow: none;
+  font-family: inherit;
+  font-weight: 800;
+}
+
+/* short phones (iPhone SE): tighter so everything fits without scrolling */
+@media (max-height: 700px) {
+  .login {
+    gap: 8px;
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  .ll-top {
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+  .ll-main {
+    font-size: clamp(28px, 9vw, 36px);
+  }
+  .ll-sub {
+    margin-top: 5px;
+    font-size: 11px;
+  }
+  .login-tabs button {
+    min-height: 44px;
+    padding: 10px 8px 8px;
+  }
+  .login-hint {
+    margin-top: 6px;
+  }
+  /* an error line needs the room: the tagline steps aside */
+  .login:has(.login-err) .ll-sub {
+    display: none;
+  }
+  .login-manage {
+    min-height: 36px;
+    padding: 4px 12px;
+  }
+  .login .pfield {
+    margin: 7px 0;
+  }
+  .login-go {
+    margin-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-glow,
+  .ll-main::after,
+  .login-logo,
+  .login-card,
+  .login-fields,
+  .login-err {
+    animation: none !important;
+  }
+}
+
+/* sheets opened from this screen (first password, manage) match the card */
+.login .overlay .win {
+  background: linear-gradient(180deg, #17244a 0%, #0f1834 100%);
+  border: 1px solid var(--lg-line);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px #000c;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+.login .overlay .win-title {
+  background: none;
+  border-bottom: 1px solid var(--lg-line);
+  color: var(--lg-gold);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  padding: 12px 14px;
+}
+.login .overlay .win-body {
+  padding: 12px 14px 14px;
+}
+.login .overlay .hint {
+  font-size: 13px;
+  color: var(--lg-dim);
+}
+.login .overlay .pform-who {
+  font-size: 16px;
+}
+.login .overlay .pform-head .pavatar.big {
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  box-shadow: none;
+  font-family: inherit;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #0008;
+}
+.login .overlay .pbtns .gbtn {
+  min-height: 46px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  color: #2a1600;
+  background: linear-gradient(180deg, var(--lg-gold2) 0%, var(--lg-gold) 55%, #c98d1e 100%);
+  box-shadow: 0 2px 0 #7a4c0c;
+}
+.login .overlay .pbtns .gbtn.end {
+  color: #fff;
+  background: linear-gradient(180deg, #d45050, #8a2525);
+  box-shadow: 0 2px 0 #4a1010;
+}
+.login .overlay .palias {
+  font-family: inherit;
+}

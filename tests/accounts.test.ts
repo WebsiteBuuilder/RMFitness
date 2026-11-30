@@ -270,6 +270,39 @@ async function main() {
   const seto = (await E.acc.tiles()).find((t) => t.kind === 'cloud' && t.d.alias === 'Seto');
   check(!!seto && seto.kind === 'cloud' && (await E.acc.logInCloud(seto.d, 'blue-eyes')).ok, 'the renamed duelist logs in elsewhere with the new password');
 
+  // ---------- the sign-in screen finds a duelist by typed name ----------
+  const N = phone(cloud);
+  N.use();
+  let found = await N.acc.findByName('  seto ');
+  check(!!found && found.kind === 'cloud' && found.d.alias === 'Seto', 'typing a name (any case, extra spaces) finds a duelist from another phone');
+  check(!!found && found.kind === 'cloud' && (await N.acc.logInCloud(found.d, 'blue-eyes')).ok, 'and their password signs them in here');
+  found = await N.acc.findByName('SETO');
+  check(!!found && found.kind === 'local', 'after that the same name finds the profile on this phone');
+  check((await N.acc.findByName('Nobody')) === null && N.acc.state === 'on', 'a name nobody uses finds nothing (server still online)');
+  check((await N.acc.findByName('   ')) === null, 'an empty name finds nothing');
+  r = await N.acc.create('Fresh', 'abcd');
+  const O = phone(cloud);
+  O.use();
+  found = await O.acc.findByName('fresh');
+  check(!!found && found.kind === 'cloud', 'a duelist made a moment ago on another phone is found straight away');
+  cloud.offline = true;
+  check((await O.acc.findByName('Nobody2')) === null && O.acc.state === 'offline', 'out of reach, a name not on this phone finds nothing and the screen knows it is offline');
+  cloud.offline = false;
+  const P = phone(cloud, (st) => oldProfile(st, 'old7', 'Rex', 6));
+  P.use();
+  found = await P.acc.findByName('rex');
+  check(!!found && found.kind === 'local' && found.firstTime, 'an old profile without a password is found as first time, so it sets a password and keeps its progress');
+
+  // renamed on another phone: this phone still holds them under the old name
+  C.use();
+  await C.acc.logIn(loadProfiles()[0], 'blue-eyes');
+  await C.acc.rename(loadProfiles()[0], 'Pharaoh');
+  E.use();
+  found = await E.acc.findByName('pharaoh');
+  check(!!found && found.kind === 'local' && found.p.alias === 'Seto', 'a duelist renamed on another phone is found here by the new name');
+  r = found && found.kind === 'local' ? await E.acc.logIn(found.p, 'blue-eyes') : { ok: false, why: 'other', message: '' };
+  check(r.ok && r.p.alias === 'Pharaoh' && loadProfiles().some((x) => x.alias === 'Pharaoh'), 'signing in takes the new name onto this phone too');
+
   // ---------- removing from a phone keeps the account ----------
   B.use();
   const pb = loadProfiles()[0];
