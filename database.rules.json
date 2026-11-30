@@ -18,6 +18,89 @@
         ".read": "auth != null && auth.uid === $phone",
         ".write": "auth != null && auth.uid === $phone"
       }
+    },
+    "net": {
+      ".read": "auth != null",
+      "probe": {
+        "$id": {
+          ".write": "auth != null",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['at'])"
+        }
+      },
+      "who": {
+        "$id": {
+          ".write": "auth != null",
+          ".validate": "$id.length <= 64"
+        }
+      },
+      "mail": {
+        "$id": {
+          ".write": "auth != null && !newData.exists()",
+          ".validate": "$id.length <= 64",
+          "$key": {
+            ".write": "auth != null",
+            ".validate": "newData.hasChildren(['from', 'at']) && (!newData.child('m').exists() || (newData.child('m').isString() && newData.child('m').val().length <= 8000))"
+          }
+        }
+      },
+      "gc": {
+        "on": {
+          "$code": {
+            ".write": "auth != null",
+            ".validate": "$code.length <= 64 && newData.hasChildren(['n', 'at']) && newData.child('n').isString() && newData.child('n').val().length <= 40"
+          }
+        },
+        "all": {
+          "$key": {
+            ".write": "auth != null",
+            ".validate": "newData.hasChildren(['f', 't', 'at']) && newData.child('t').isString() && newData.child('t').val().length <= 200 && (!newData.child('n').exists() || newData.child('n').val().length <= 40)"
+          }
+        },
+        "dm": {
+          "$code": {
+            ".write": "auth != null && !newData.exists()",
+            ".validate": "$code.length <= 64",
+            "$key": {
+              ".write": "auth != null",
+              ".validate": "newData.hasChildren(['f', 't', 'at']) && newData.child('t').isString() && newData.child('t').val().length <= 200 && (!newData.child('n').exists() || newData.child('n').val().length <= 40)"
+            }
+          }
+        }
+      },
+      "rk": {
+        "$season": {
+          ".validate": "$season.length <= 16",
+          "$key": {
+            ".write": "auth != null",
+            ".validate": "$key.length <= 64 && newData.isString() && newData.val().length <= 4000"
+          }
+        }
+      },
+      "rooms": {
+        "$code": {
+          ".write": "auth != null",
+          ".validate": "$code.length <= 16",
+          "log": {
+            "$ep": {
+              "$n": {
+                ".validate": "newData.isString() && newData.val().length <= 40000"
+              }
+            }
+          },
+          "in": {
+            "$key": {
+              ".validate": "newData.isString() && newData.val().length <= 40000"
+            }
+          }
+        }
+      }
+    },
+    "names": {
+      "$name": {
+        ".read": true,
+        ".write": "auth != null && (!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)",
+        ".validate": "newData.isString() && $name.length <= 40"
+      }
     }
   }
 }

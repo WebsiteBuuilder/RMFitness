@@ -6,6 +6,7 @@ import { OnlineLayer } from './online/OnlineLayer';
 import { RematchLayer } from './ui/Rematch';
 import { FullscreenHelp } from './ui/fullscreen';
 import { registerServiceWorker } from './ui/pwa';
+import { CrashGuard } from './ui/Crash';
 import { installPad } from './ui/pad/pad';
 import './ui/styles.css';
 import './ui/polish.css';
@@ -24,9 +25,11 @@ import { startPerfGuard } from './art/perfGuard';
 
 render(
   <>
-    <App />
-    <OnlineLayer />
-    <RematchLayer />
+    <CrashGuard>
+      <App />
+      <OnlineLayer />
+      <RematchLayer />
+    </CrashGuard>
     <FullscreenHelp />
   </>,
   document.getElementById('app')!,

@@ -28,7 +28,7 @@ import { applyPackUnlocks, displayName, type Duelist } from '../eds/campaign';
 import { randomSeed } from '../eds/rng';
 import { PeerAdapter } from '../sync/peer';
 import { FirebaseAdapter, NET_TOOK_WIN } from '../sync/firebase';
-import { cloudState } from '../sync/cloud';
+import { viaCloud } from '../sync/cloud';
 import { liveRoomOf, setLiveRoom, touchLiveRoom, type LiveRoom } from '../online/liveRoom';
 import type { SyncAdapter } from '../sync/types';
 import { Duel } from './Duel';
@@ -115,7 +115,7 @@ type Screen = 'title' | 'profiles' | 'intro' | 'menu' | 'campaign' | 'link' | 'd
 
 function makeOnline(code: string, isHost: boolean): SyncAdapter {
   // rooms live on the online service whenever it can be used (still checking counts: the room waits for it)
-  return cloudState() !== 'off' ? new FirebaseAdapter(code, isHost) : new PeerAdapter(code, isHost);
+  return viaCloud() ? new FirebaseAdapter(code, isHost) : new PeerAdapter(code, isHost);
 }
 
 /** A copy of the save with one duel's result written in: record, totals, a day passes, a pack for a win. */
@@ -375,7 +375,7 @@ export function App() {
     setScreen(!s ? 'intro' : pendingJoin ? 'link' : game === 'speed' ? 'speed' : 'menu');
     // an online duel this phone was in when the game closed (a refresh, a crash): straight back in
     const live = s && !pendingJoin ? liveRoomOf(p.id) : null;
-    if (live && cloudState() !== 'off') resumeRoom(live);
+    if (live && viaCloud()) resumeRoom(live);
   };
   /** Opens the online room a duel was left in: the room kept every move, so it carries on where it was. */
   const resumeRoom = (live: LiveRoom) => {

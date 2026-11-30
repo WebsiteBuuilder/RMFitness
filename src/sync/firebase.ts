@@ -19,6 +19,22 @@ const OPEN_MS = 20_000;
 export const ABANDON_MS = 120_000;
 /** A dropped room tries again by itself this often. */
 const REJOIN_MS = 3_000;
+/** Each phone in a room says "still here, with this many moves" this often (a tiny write). */
+export const BEAT_MS = 4_000;
+/** A beat the server hasn't taken in this long: the connection only looks alive (a phone back from sleep). Open it again. */
+export const ACK_MS = 7_000;
+/** ...after the game comes back to the screen it gets this long */
+const WAKE_ACK_MS = 3_500;
+/** Behind the host's count of moves this long: fetch the room's log again (a move went missing on the way). */
+const BEHIND_MS = 2_500;
+/** The other phone behind on moves this long: the host writes them again (one of its writes was lost). */
+const REPAIR_MS = 6_000;
+
+declare const __BUILD_ID__: string;
+/** This build of the game: both phones say theirs, so an out-of-date one can be told to update. */
+export const BUILD = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
+
+type Beat = { n?: number; ep?: number; v?: string } | null;
 
 type Meta = { host?: string; at?: number } | null;
 
@@ -62,11 +78,34 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.setStatus('connecting', 'Connecting…');
     void this.start();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onWake);
+    if (typeof window !== 'undefined') window.addEventListener('online', this.onNetwork);
   }
 
-  /** The phone comes back to the game (screen on, app switched back): rejoin at once if it lost the room. */
+  private hiddenAt = 0;
+
+  /**
+   * The phone comes back to the game (screen on, app switched back): rejoin at once if it lost the
+   * room, and otherwise check the connection really works (after a sleep it can look connected
+   * while nothing gets through, which used to need a refresh).
+   */
   private onWake = () => {
-    if (document.visibilityState === 'visible' && !this.closed && !this.online && this.everLinked) this.rejoin();
+    if (this.closed) return;
+    if (document.visibilityState !== 'visible') {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+    this.hiddenAt = 0;
+    if (!this.everLinked) return;
+    if (!this.online) this.rejoin();
+    else if (away >= 1500) this.beat(WAKE_ACK_MS);
+  };
+
+  /** The network came back (Wi-Fi to mobile data and so on): check the connection at once. */
+  private onNetwork = () => {
+    if (this.closed || !this.everLinked) return;
+    if (!this.online) this.rejoin();
+    else this.beat(WAKE_ACK_MS);
   };
 
   /** Rooms go through the service once this phone has checked it can use it (src/sync/cloud.ts). */
@@ -80,11 +119,21 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
 
   private later(ms: number, fn: () => void) {
     const run = this.run;
-    this.timers.push(setTimeout(() => run === this.run && !this.closed && fn(), ms));
+    const t = setTimeout(() => {
+      this.timers = this.timers.filter((x) => x !== t);
+      if (run === this.run && !this.closed) fn();
+    }, ms);
+    this.timers.push(t);
   }
 
   private stopAll() {
     this.run++;
+    if (this.beatTimer) clearInterval(this.beatTimer);
+    this.beatTimer = null;
+    this.ackWait = null;
+    this.behindSince = 0;
+    this.repairSince = 0;
+    this.other = null;
     if (this.goneTimer) clearInterval(this.goneTimer);
     this.goneTimer = null;
     this.ready = false;
@@ -251,6 +300,134 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.goneTimer ??= setInterval(() => (this.closed || this.otherHere || !this.online ? undefined : say()), 1000);
   }
 
+  private beatTimer: ReturnType<typeof setInterval> | null = null;
+  /** the beat the server hasn't taken yet (null: none waiting) */
+  private ackWait: { run: number; at: number } | null = null;
+  private behindSince = 0;
+  private repairSince = 0;
+  private versionSaid = false;
+  private healing = false;
+
+  private get role() {
+    return this.isHost ? 'h' : 'g';
+  }
+
+  /** Starts the room's beat: this phone's own, and following the other phone's. */
+  private startBeat(db: Db) {
+    this.unsubs.push(db.onValue(`${this.base}/beat/${this.isHost ? 'g' : 'h'}`, (v) => this.otherBeat(db, v as Beat)));
+    this.beat(ACK_MS);
+    this.beatTimer = setInterval(() => this.beat(ACK_MS), BEAT_MS);
+  }
+
+  /**
+   * One beat: this phone's count of moves, for the other phone to compare. If the server doesn't
+   * take it within `wait`, the connection is dead however it looks: open it again (the duel carries on).
+   */
+  private beat(wait: number) {
+    const db = this.db;
+    if (!db || this.closed || !this.ready || !this.online) return;
+    const run = this.run;
+    if (this.ackWait && this.ackWait.run === run) {
+      // one is already on its way: it gets the shorter of the two waits
+      if (Date.now() - this.ackWait.at > wait) this.dead();
+      return;
+    }
+    const mark = { run, at: Date.now() };
+    this.ackWait = mark;
+    db.set(`${this.base}/beat/${this.role}`, { n: this.events.length, ep: this.ep, v: BUILD }).then(
+      () => {
+        if (this.ackWait === mark) this.ackWait = null;
+      },
+      () => {
+        if (this.ackWait === mark) this.ackWait = null;
+      },
+    );
+    this.later(wait, () => {
+      if (this.ackWait === mark && this.online) this.dead();
+    });
+    this.compare(db);
+  }
+
+  /** The connection stopped carrying anything: drop it and open the room again. */
+  private dead() {
+    if (this.closed) return;
+    console.warn('online room: no answer from the server, reconnecting');
+    this.ackWait = null;
+    this.rejoin();
+  }
+
+  /** The other phone's beat: its build, and how many moves it has. */
+  private otherBeat(db: Db, b: Beat) {
+    if (!b || typeof b !== 'object' || this.closed) return;
+    if (typeof b.v === 'string' && b.v !== BUILD && !this.versionSaid && BUILD !== 'dev' && b.v !== 'dev') {
+      this.versionSaid = true;
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('eds-other-version', { detail: b.v }));
+    }
+    this.other = b;
+    this.compare(db);
+  }
+
+  /** the other phone's latest beat */
+  private other: Beat = null;
+
+  /** Compares move counts with the other phone (on each of its beats, and each of this phone's). */
+  private compare(db: Db) {
+    const b = this.other;
+    if (!b || b.ep !== this.ep || typeof b.n !== 'number' || this.closed) return;
+    const now = Date.now();
+    if (this.isHost) {
+      // the guest is missing moves this phone has: one of its writes got lost on the way, write them again
+      if (b.n < this.events.length) {
+        this.repairSince ||= now;
+        if (now - this.repairSince >= REPAIR_MS) {
+          this.repairSince = now;
+          for (const ev of this.events.slice(b.n, b.n + 60)) this.write(`${this.base}/log/${this.ep}/${ev.seq}`, JSON.stringify(ev));
+        }
+      } else this.repairSince = 0;
+      return;
+    }
+    // the host has moves this phone never got: fetch the log again if it doesn't catch up by itself
+    if (b.n > this.events.length) {
+      this.behindSince ||= now;
+      if (now - this.behindSince >= BEHIND_MS) void this.heal(db);
+    } else this.behindSince = 0;
+  }
+
+  /** The guest reads the room's whole log again and picks up whatever it missed. */
+  private async heal(db: Db) {
+    if (this.healing || this.isHost) return;
+    this.healing = true;
+    const run = this.run;
+    const ep = this.ep;
+    try {
+      const log = (await db.get(`${this.base}/log/${ep}`)) as Record<string, string> | string[] | null;
+      if (run !== this.run || ep !== this.ep || this.closed) return;
+      const got = parseLog(log);
+      // only the unbroken run from the start, and only if it agrees with what this phone has
+      if (got.length > this.events.length && this.events.every((e, i) => got[i].seq === e.seq && got[i].type === e.type)) {
+        this.events = got;
+        this.emit();
+      }
+    } catch {
+      /* the next beat tries again */
+    } finally {
+      this.healing = false;
+    }
+  }
+
+  /** A write that tries again a few times if it fails (a lost move would stall the duel). */
+  private write(path: string, value: unknown, tries = 0) {
+    const db = this.db;
+    if (!db || this.closed) return;
+    db.set(path, value).catch((e) => {
+      if (this.closed || denied(e) || tries >= 4) {
+        console.warn('online room: a write failed', e);
+        return;
+      }
+      this.later(800 * 2 ** tries, () => this.write(path, value, tries + 1));
+    });
+  }
+
   private async openAsHost(db: Db) {
     const run = this.run;
     let mine = false;
@@ -268,8 +445,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       // this phone's own room (it dropped off or reloaded): pick the duel up where it was
       this.ep = Number(await db.get(`${this.base}/ep`)) || 0;
       const log = (await db.get(`${this.base}/log/${this.ep}`)) as Record<string, string> | string[] | null;
-      const entries = log ? Object.entries(log).sort((a, b) => Number(a[0]) - Number(b[0])) : [];
-      this.events = entries.map(([, v]) => JSON.parse(v) as LoggedEvent);
+      this.events = parseLog(log);
       // a duel already under way: the opponent was here, so their absence gets the clock
       if (this.events.length > 0) this.everLinked = true;
       this.emit();
@@ -304,10 +480,19 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       }),
     );
     this.watchConnection(db, 'hostOn', true);
+    this.startBeat(db);
   }
 
   /** Clears rooms left behind by phones that never came back (older than 6 hours). */
   private async sweep(db: Db) {
+    // (it reads every room there is: once an hour per phone is plenty)
+    try {
+      const last = Number(localStorage.getItem('eds.roomSweep')) || 0;
+      if (Date.now() - last < 3600_000) return;
+      localStorage.setItem('eds.roomSweep', String(Date.now()));
+    } catch {
+      /* no storage: sweep */
+    }
     try {
       const rooms = ((await db.get('net/rooms')) ?? {}) as Record<string, { meta?: Meta }>;
       for (const [code, r] of Object.entries(rooms)) {
@@ -348,6 +533,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.ready = true;
     for (const ev of this.pending) this.propose(ev);
     this.pending = [];
+    this.startBeat(db);
   }
 
   /** The guest mirrors the host's log (a new rematch number starts it over). */
@@ -364,7 +550,11 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       if (typeof v !== 'string' || ep !== this.ep) return;
       try {
         const ev = JSON.parse(v) as LoggedEvent;
-        if (ev.seq !== this.events.length) return;
+        if (ev.seq !== this.events.length) {
+          // a move came before one this phone is still missing: fetch the log again
+          if (ev.seq > this.events.length) void this.heal(db);
+          return;
+        }
         this.events = [...this.events, ev];
         this.emit();
         // a guest back after a reload: moves mean the duel was linked, so a missing host gets the clock
@@ -382,13 +572,13 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const logged: LoggedEvent = { ...ev, seq: this.events.length, ts: Date.now() };
     this.events = [...this.events, logged];
     this.emit();
-    void this.db?.set(`${this.base}/log/${this.ep}/${logged.seq}`, JSON.stringify(logged)).catch(() => {});
+    this.write(`${this.base}/log/${this.ep}/${logged.seq}`, JSON.stringify(logged));
   }
 
   private propose(ev: GameEvent) {
     const db = this.db!;
     const path = `${this.base}/in`;
-    void db.set(`${path}/${db.pushKey(path)}`, JSON.stringify({ ep: this.ep, ev })).catch(() => {});
+    this.write(`${path}/${db.pushKey(path)}`, JSON.stringify({ ep: this.ep, ev }));
   }
 
   /** Rematch: the host starts a new log and the guest's phone follows. */
@@ -413,6 +603,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const tookWin = this.abandoned();
     this.closed = true;
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onWake);
+    if (typeof window !== 'undefined') window.removeEventListener('online', this.onNetwork);
     if (this.lostTimer) clearInterval(this.lostTimer);
     if (this.goneTimer) clearInterval(this.goneTimer);
     this.stopAll();
@@ -432,4 +623,22 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.listeners.clear();
     this.statusListeners.clear();
   }
+}
+
+/** A room's log as the server holds it: the moves in order, up to the first one missing. */
+export function parseLog(log: Record<string, string> | string[] | null): LoggedEvent[] {
+  if (!log) return [];
+  const out: LoggedEvent[] = [];
+  const entries = Object.entries(log).sort((a, b) => Number(a[0]) - Number(b[0]));
+  for (const [, v] of entries) {
+    if (typeof v !== 'string') continue;
+    try {
+      const ev = JSON.parse(v) as LoggedEvent;
+      if (ev.seq !== out.length) break;
+      out.push(ev);
+    } catch {
+      break;
+    }
+  }
+  return out;
 }

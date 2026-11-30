@@ -1,14 +1,15 @@
 // Online play over the real Firebase code and the real database rules (shared online account), against the Firebase
 // emulators (not part of npm test: it needs them running).
 // Run: npx firebase emulators:start --only auth,database --project demo-eds   (firebase.json pointing at database.rules.json)
-//      npx tsx tests/cloud-emulator.test.ts
+//      npx tsx tests/cloud-emulator.test.ts              (online play at the database's own net/ section, each phone signed in on its own)
+//      EMU_MODE=relay npx tsx tests/cloud-emulator.test.ts (the older shared account's entry)
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectDatabaseEmulator, get, getDatabase, goOffline, goOnline, ref } from 'firebase/database';
+import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
+import { connectDatabaseEmulator, get, getDatabase, goOffline, goOnline, ref, set as fbSet } from 'firebase/database';
 import { makeDb, relaySignIn, type Db } from '../src/sync/cloud';
 import { CloudQueue, CloudTransport, Endpoint } from '../src/online/cloudNet';
 import { Matchmaker, type Match } from '../src/online/matchmaking';
-import { FirebaseAdapter } from '../src/sync/firebase';
+import { ACK_MS, BEAT_MS, FirebaseAdapter } from '../src/sync/firebase';
 import type { Link, Wire } from '../src/online/protocol';
 import type { LoggedEvent } from '../src/sync/events';
 
@@ -27,6 +28,7 @@ async function until(fn: () => boolean, ms = 8000) {
   return fn();
 }
 
+const RELAY = process.env.EMU_MODE === 'relay';
 let n = 0;
 let rawGet: (p: string) => Promise<unknown> = async () => null;
 async function phone(): Promise<Db & { off(): void; on(): void }> {
@@ -35,7 +37,7 @@ async function phone(): Promise<Db & { off(): void; on(): void }> {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   const database = getDatabase(app);
   connectDatabaseEmulator(database, '127.0.0.1', 9000);
-  const relay = await relaySignIn(auth);
+  const relay = RELAY ? await relaySignIn(auth) : ((await signInAnonymously(auth)), null);
   const db = await makeDb(database, `phone${n}-${Math.random().toString(36).slice(2, 8)}`, relay);
   rawGet = async (p) => (await get(ref(database, p))).val();
   return Object.assign(db, { off: () => goOffline(database), on: () => goOnline(database) });
@@ -48,12 +50,47 @@ async function main() {
   const b = await phone();
 
   // ---------- the shared account's entry ----------
-  await a.set('net/x', 'hello');
-  check((await b.get('net/x')) === 'hello', 'every phone works in the same shared space');
-  await b.remove('net/x');
+  console.log(RELAY ? '(shared account)' : '(net/ section, own sign-ins)');
+  await a.set('net/who/x', 'hello');
+  check((await b.get('net/who/x')) === 'hello', 'every phone works in the same shared space');
+  await b.remove('net/who/x');
   const list = (await rawGet('duelists')) as Record<string, { alias?: unknown; login?: unknown }>;
   const shown = Object.values(list ?? {}).filter((d) => d && typeof d.login === 'string' && typeof d.alias === 'string');
-  check(shown.length === Object.values(list ?? {}).length - 1, 'the shared entry stays off the "Which duelist are you?" list');
+  const relayEntries = Object.values(list ?? {}).filter((d) => d && d.alias === 0).length;
+  check(shown.length === Object.values(list ?? {}).length - relayEntries && relayEntries <= 1, 'the shared entry stays off the "Which duelist are you?" list');
+  if (!RELAY) {
+    // the rules: nobody signed out gets in, nobody wipes a whole section, nothing oversized is kept
+    const outsider = initializeApp({ apiKey: 'demo-key', projectId: 'demo-eds', databaseURL: 'http://127.0.0.1:9000?ns=demo-eds-default-rtdb' }, 'outsider');
+    const odb = getDatabase(outsider);
+    connectDatabaseEmulator(odb, '127.0.0.1', 9000);
+    const no = (p: Promise<unknown>) => p.then(() => false, () => true);
+    check(await no(get(ref(odb, 'net/rooms'))), 'a phone that is not signed in cannot read online play');
+    check(await no(fbSet(ref(odb, 'net/who/z'), 1)), 'or write to it');
+    goOffline(odb);
+    check(await no(a.set('net', null)), 'nobody can wipe all of online play at once');
+    check(await no(a.set('net/rooms', null)), 'or every room at once');
+    check(await no(a.set('net/gc/all/x', { f: 'a', n: 'A', t: 'x'.repeat(500), at: 1 })), 'an oversized chat line is refused');
+    check(await no(a.set('net/rooms/ABCD/log/0/0', 'x'.repeat(50000))), 'an oversized move is refused');
+    // the names index: a name points at the duelist who claimed it, and only they can change it
+    const nameApp = (k: string) => {
+      const app = initializeApp({ apiKey: 'demo-key', projectId: 'demo-eds', databaseURL: 'http://127.0.0.1:9000?ns=demo-eds-default-rtdb' }, k);
+      const au = getAuth(app);
+      connectAuthEmulator(au, 'http://127.0.0.1:9099', { disableWarnings: true });
+      const d = getDatabase(app);
+      connectDatabaseEmulator(d, '127.0.0.1', 9000);
+      return { au, d };
+    };
+    const n1 = nameApp('names1');
+    const n2 = nameApp('names2');
+    const u1 = (await signInAnonymously(n1.au)).user.uid;
+    await signInAnonymously(n2.au);
+    const nm = 'yugi' + code().toLowerCase();
+    check(!(await no(fbSet(ref(n1.d, `names/${nm}`), u1))), 'a duelist claims their name');
+    check(await no(fbSet(ref(n2.d, `names/${nm}`), 'someone-else')), 'nobody else can take it');
+    check((await get(ref(n2.d, `names/${nm}`))).val() === u1, 'anyone can look a name up');
+    goOffline(n1.d);
+    goOffline(n2.d);
+  }
 
   // ---------- friends links ----------
   const ca = code();
@@ -202,6 +239,46 @@ async function main() {
   b.on();
   check(await until(() => /left the duel/.test(g2.detail) && g2.abandoned()), 'a host who gives up while the guest is away hands the guest the win');
   g2.close();
+
+  // ---------- healing by itself (no refresh) ----------
+  const room3 = 'S' + code().slice(0, 3);
+  const h3 = new FirebaseAdapter(room3, true, async () => a);
+  const g3 = new FirebaseAdapter(room3, false, async () => b);
+  let h3Log: LoggedEvent[] = [];
+  let g3Log: LoggedEvent[] = [];
+  h3.subscribe((e) => (h3Log = e));
+  g3.subscribe((e) => (g3Log = e));
+  check(await until(() => h3.status === 'connected' && g3.status === 'connected'), 'a third room links');
+  for (let i = 0; i < 3; i++) h3.send({ type: 'M', i } as never);
+  check(await until(() => g3Log.length === 3), 'moves arrive');
+  // one of the host's writes never reaches the server: the guest is stuck on a hole in the log
+  b.off();
+  h3.send({ type: 'M', i: 3 } as never);
+  h3.send({ type: 'M', i: 4 } as never);
+  await wait(600);
+  await a.remove(`net/rooms/${room3}/log/0/3`);
+  b.on();
+  check(await until(() => g3Log.length === 5 && h3Log.length === 5, 25000), 'a move lost on the way is written again and the guest catches up by itself');
+  check(JSON.stringify(g3Log) === JSON.stringify(h3Log), 'and both phones agree on every move');
+  // the guest's connection only looks alive (a phone back from sleep): its beats get no answer
+  const dbB = b as unknown as { set: (p: string, v: unknown) => Promise<void>; kick?: () => void };
+  const realSet = dbB.set;
+  const realKick = dbB.kick;
+  let kicked = 0;
+  dbB.set = (p, v) => (p.includes('/beat/') ? new Promise(() => {}) : realSet(p, v));
+  dbB.kick = () => {
+    kicked++;
+    dbB.set = realSet;
+    realKick?.();
+  };
+  check(await until(() => kicked > 0, ACK_MS + BEAT_MS + 3000), 'a connection that stopped answering is opened again by itself');
+  dbB.kick = realKick;
+  h3.send({ type: 'M', i: 5 } as never);
+  check(await until(() => g3Log.length === 6 && g3.status === 'connected', 20000), 'and the duel carries on');
+  g3.send({ type: 'G' } as never);
+  check(await until(() => h3Log.length === 7 && g3Log.length === 7), 'the guest\'s moves get through again');
+  h3.close();
+  g3.close();
   host.close();
   lost.close();
   clash.close();

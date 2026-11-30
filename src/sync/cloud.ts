@@ -3,10 +3,11 @@
 // mobile data. Friends, Find a Match and duel rooms all go through it (src/online/cloudNet.ts,
 // src/sync/firebase.ts), apart from whichever duelist is logged in.
 //
-// It runs on the database rules the shared accounts already have: every phone signs in to one
-// shared online account and works under that account's entry, duelists/<its id>/n/ (the
-// duelist list skips it: its name fields aren't text). Each phone tells itself apart by its own
-// id. Values are stored as JSON text, so empty lists and missing fields come back as sent.
+// Online play lives in the database's net/ section (database.rules.json): each phone signs in on
+// its own and only signed-in phones can read or write there. While the service still has the
+// older rules, phones fall back to one shared online account and work under its entry,
+// duelists/<its id>/n/ (the duelist list skips it: its name fields aren't text). Each phone tells
+// itself apart by its own id.
 import type { Auth } from 'firebase/auth';
 import type { Database } from 'firebase/database';
 import { firebaseConfig } from './firebaseConfig';
@@ -135,8 +136,34 @@ export async function relaySignIn(auth: Auth): Promise<string> {
   }
 }
 
+/**
+ * Where this phone's online play lives: 'root' is the database's own net/ section (the rules in
+ * database.rules.json, each phone signed in on its own), 'relay' the older shared account's entry
+ * (duelists/<relay>/n/) for as long as the service still has the older rules. Found out on open.
+ */
+let where: 'root' | 'relay' | null = null;
+export function cloudHome(): 'root' | 'relay' | null {
+  return where;
+}
+
 async function open(): Promise<Db> {
   if (!firebaseConfig) throw new Error('no online service configured');
+  // The net/ section: this phone's own (anonymous) sign-in, on the app profile backups already
+  // use, so online play adds no second connection to the service.
+  try {
+    const { db } = await phoneApp();
+    await phoneUid();
+    const fb = await import('firebase/database');
+    const probe = fb.ref(db, `net/probe/${phoneId()}`);
+    await fb.set(probe, { at: fb.serverTimestamp() });
+    void fb.remove(probe).catch(() => {});
+    where = 'root';
+    return makeDb(db, phoneId(), null);
+  } catch (e) {
+    // (the service's rules don't have net/ yet, or this phone can't sign in on its own: the shared account)
+    if (!denied(e)) console.warn('online service (own sign-in):', e);
+  }
+  // older rules: the shared account
   const { initializeApp, getApps } = await import('firebase/app');
   const { getAuth, connectAuthEmulator } = await import('firebase/auth');
   const { getDatabase, connectDatabaseEmulator } = await import('firebase/database');
@@ -149,21 +176,23 @@ async function open(): Promise<Db> {
     connectAuthEmulator(auth, `http://${emu}:9099`, { disableWarnings: true });
     connectDatabaseEmulator(db, emu, 9000);
   }
+  where = 'relay';
   return makeDb(db, phoneId(), await relaySignIn(auth));
 }
 
 /**
- * The online calls over one Firebase database. Paths starting net/ land under the shared
- * account's entry, duelists/<relay>/n/ (made ready here); `uid` is this phone's id.
+ * The online calls over one Firebase database. `relay` null: paths are used as they are (net/ at
+ * the top). Otherwise paths starting net/ land under the shared account's entry,
+ * duelists/<relay>/n/ (made ready here). `uid` is this phone's id.
  */
-export async function makeDb(db: Database, uid: string, relay: string): Promise<Db> {
+export async function makeDb(db: Database, uid: string, relay: string | null): Promise<Db> {
   const fb = await import('firebase/database');
-  const home = `duelists/${relay}`;
+  const home = relay ? `duelists/${relay}` : '';
   // the duelists rules want these two fields on every entry; numbers keep it off the duelist list
-  await fb.update(fb.ref(db, home), { alias: 0, login: 0 });
+  if (relay) await fb.update(fb.ref(db, home), { alias: 0, login: 0 });
   let offset = 0;
   fb.onValue(fb.ref(db, '.info/serverTimeOffset'), (s) => (offset = Number(s.val()) || 0));
-  const r = (p: string) => fb.ref(db, p.startsWith('net/') ? `${home}/n/${p.slice(4)}` : p);
+  const r = (p: string) => fb.ref(db, relay && p.startsWith('net/') ? `${home}/n/${p.slice(4)}` : p);
   return {
     uid,
     now: fb.serverTimestamp(),
@@ -178,7 +207,7 @@ export async function makeDb(db: Database, uid: string, relay: string): Promise<
     onDisconnectSet: (p, v) => fb.onDisconnect(r(p)).set(v),
     cancelOnDisconnect: (p) => fb.onDisconnect(r(p)).cancel(),
     transaction: async (p, fn) => (await fb.runTransaction(r(p), (cur) => fn(cur), { applyLocally: false })).committed,
-    connected: (cb) => fb.onValue(r('.info/connected'), (s) => cb(s.val() === true)),
+    connected: (cb) => fb.onValue(fb.ref(db, '.info/connected'), (s) => cb(s.val() === true)),
     kick: () => {
       fb.goOffline(db);
       fb.goOnline(db);
@@ -196,6 +225,18 @@ let forced: { db: () => Promise<Db> } | null = null;
 
 export function cloudState(): CloudState {
   return state;
+}
+
+/** The service turned this phone away (its rules said no), rather than being slow or out of reach. */
+let refused = false;
+
+/**
+ * Online play goes through the service whenever it's set up, even while it's slow to answer
+ * (rooms and searches wait and retry by themselves): two phones on different ways online can
+ * never meet, so the old phone-to-phone links are only for when the service turns phones away.
+ */
+export function viaCloud(): boolean {
+  return !!forced || (!!firebaseConfig && !(state === 'off' && refused));
 }
 
 export function onCloudState(cb: (s: CloudState) => void): () => void {
@@ -246,9 +287,11 @@ export function checkCloud(): Promise<CloudState> {
     })();
     try {
       const r = await Promise.race([attempt, timeout]);
+      if (r === 'ok') refused = false;
       return r === 'ok' ? 'on' : 'off';
     } catch (e) {
-      if (!denied(e)) console.warn('online service:', e);
+      refused = denied(e);
+      if (!refused) console.warn('online service:', e);
       return 'off';
     } finally {
       clearTimeout(timer);
