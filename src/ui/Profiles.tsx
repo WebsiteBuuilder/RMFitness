@@ -359,7 +359,7 @@ function PwField({
           <EyeIcon open={!show} />
         </button>
       </span>
-      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && hint && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count (A ≠ a). Tap Show to check.'}</span>}
+      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && hint && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count (A ≠ a). Tap the eye to check.'}</span>}
     </label>
   );
 }
@@ -422,7 +422,7 @@ function LoginSheet({ tile, title, pw: typed, onClose, onDone }: { tile: Tile; t
               <input value={rename} maxLength={ALIAS_MAX} placeholder="Yugi" autoComplete="off" onInput={(ev) => (setRename((ev.target as HTMLInputElement).value), setErr(null))} />
             </label>
           )}
-          <PwField label={firstTime ? 'New password (4 or more characters)' : 'Password'} value={pw} onInput={(v) => (setPw(v), setErr(null))} autoFocus={!typed} fresh={firstTime} />
+          <PwField label={firstTime ? 'New password (4 or more characters)' : 'Password'} value={pw} onInput={(v) => (setPw(v), setErr(null))} autoFocus={!typed} fresh={firstTime} hint={!!err} />
           {firstTime && <PwField label="Type it again" again autoFocus={!!typed} value={pw2} onInput={(v) => (setPw2(v), setErr(null))} fresh />}
           {err && <p class="err">{err}</p>}
           <div class="pbtns">
@@ -455,15 +455,20 @@ function EditSheet({ p, onClose, onRemoved }: { p: Profile; onClose: () => void;
       if (pw !== pw2) return setErr("The two passwords don't match.");
     }
     setBusy(true);
-    let cur = p;
-    if (alias.trim() !== p.alias) {
-      const r = await accounts.rename(p, alias);
-      if (!r.ok) return (setBusy(false), setErr(r.message));
-      cur = r.p;
-    }
-    if (pw) {
-      const r = await accounts.changePassword(cur, pw);
-      if (!r.ok) return (setBusy(false), setErr(r.message));
+    try {
+      let cur = p;
+      if (alias.trim() !== p.alias) {
+        const r = await accounts.rename(p, alias);
+        if (!r.ok) return (setBusy(false), setErr(r.message));
+        cur = r.p;
+      }
+      if (pw) {
+        const r = await accounts.changePassword(cur, pw);
+        if (!r.ok) return (setBusy(false), setErr(r.message));
+      }
+    } catch (e) {
+      setBusy(false);
+      return setErr(`Something went wrong (${e instanceof Error ? e.message : String(e)}). Try again.`);
     }
     setBusy(false);
     onClose();

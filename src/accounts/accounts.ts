@@ -112,11 +112,18 @@ export class Accounts {
     const mine = this.localTiles().find((t) => t.kind === 'local' && named(t.p.alias));
     if (mine) return mine;
     if (!this.backend) return null;
-    const fresh = await this.tiles(); // a fresh list, so a duelist made on another phone a minute ago is found
-    const d = this.cloudList?.find((x) => named(x.alias));
+    // the list the screen already loaded first; a fresh one only for a name it doesn't hold
+    // (a duelist made or renamed on another phone a minute ago)
+    let d = this.cloudList?.find((x) => named(x.alias));
+    if (!d) {
+      await this.tiles();
+      d = this.cloudList?.find((x) => named(x.alias));
+    }
     if (!d) return null;
+    const uid = d.uid;
+    const local = loadProfiles().find((p) => p.uid === uid);
     // renamed on another phone: this phone still has them under their old name
-    return fresh.find((t) => (t.kind === 'local' ? t.p.uid : t.d.uid) === d.uid) ?? null;
+    return local ? { kind: 'local', p: local, firstTime: this.firstTime(local) } : { kind: 'cloud', d };
   }
 
   /** Is this duelist name used by someone else (on this phone or in the shared accounts)? */

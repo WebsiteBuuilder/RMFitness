@@ -11,7 +11,7 @@ import { CloudFail, type BackupEntry, type CloudBackend, type CloudDuelist, type
 import { phoneApp, phoneUid } from '../sync/cloud';
 
 /** what the sign-in screen needs of each duelist in the list */
-const LIST_FIELDS = ['alias', 'login', 'color'] as const;
+const LIST_FIELDS = ['alias', 'login', 'name', 'color', 'created'] as const;
 
 function fail(e: unknown): CloudFail {
   const code = (e as { code?: string })?.code ?? '';

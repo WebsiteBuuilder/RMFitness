@@ -32,9 +32,9 @@
   height: 90vmax;
   margin-left: -45vmax;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0deg, #f2c14e66 40deg, transparent 90deg, transparent 180deg, #6f8cff44 220deg, transparent 270deg);
-  mask: radial-gradient(circle, transparent 38%, #000 40%, #000 62%, transparent 64%);
-  -webkit-mask: radial-gradient(circle, transparent 38%, #000 40%, #000 62%, transparent 64%);
+  background: conic-gradient(from 0deg, transparent 0deg, #f2c14e66 40deg, transparent 90deg, transparent 180deg, #6f8cff26 220deg, transparent 270deg);
+  mask: radial-gradient(circle, transparent 30%, #000 44%, #000 54%, transparent 68%);
+  -webkit-mask: radial-gradient(circle, transparent 30%, #000 44%, #000 54%, transparent 68%);
   animation: login-spin 24s linear infinite !important;
   will-change: transform;
   pointer-events: none;
@@ -485,6 +485,10 @@
   }
   .login-hint {
     margin-top: 6px;
+  }
+  /* an error line needs the room: the tagline steps aside */
+  .login:has(.login-err) .ll-sub {
+    display: none;
   }
   .login-manage {
     min-height: 36px;

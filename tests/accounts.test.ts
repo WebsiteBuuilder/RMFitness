@@ -286,7 +286,7 @@ async function main() {
   found = await O.acc.findByName('fresh');
   check(!!found && found.kind === 'cloud', 'a duelist made a moment ago on another phone is found straight away');
   cloud.offline = true;
-  check((await O.acc.findByName('Seto')) === null && O.acc.state === 'offline', 'out of reach, a name not on this phone finds nothing and the screen knows it is offline');
+  check((await O.acc.findByName('Nobody2')) === null && O.acc.state === 'offline', 'out of reach, a name not on this phone finds nothing and the screen knows it is offline');
   cloud.offline = false;
   const P = phone(cloud, (st) => oldProfile(st, 'old7', 'Rex', 6));
   P.use();
