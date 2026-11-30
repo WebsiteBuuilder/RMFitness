@@ -20,14 +20,14 @@ const GODS = new Set(['Obelisk the Tormentor', 'Slifer the Sky Dragon', 'The Win
 
 export function Title({ onStart, hasSave, who, opening }: { onStart: () => void; hasSave: boolean; who?: string; opening?: string | null }) {
   return (
-    <div class="title" onClick={() => (unlockAudio(), !opening && onStart())}>
-      <div class="title-eye">◈</div>
-      <div class="title-logo">
-        <span class="t1">YU-GI-OH!</span>
-        <span class="t2">THE ETERNAL</span>
-        <span class="t2">DUELIST SOUL</span>
-        <span class="t3">fan remake</span>
-      </div>
+    <div class="title login" onClick={() => (unlockAudio(), !opening && onStart())}>
+      {/* the same Speed Duel logo as the sign-in screen */}
+      <div class="login-glow" aria-hidden="true" />
+      <header class="login-logo">
+        <span class="ll-top">YU-GI-OH!</span>
+        <span class="ll-main">SPEED DUEL</span>
+        <span class="ll-sub">online · fan made</span>
+      </header>
       <div class="press">
         {opening ? (
           <span>OPENING {opening.toUpperCase()}…</span>
@@ -43,7 +43,7 @@ export function Title({ onStart, hasSave, who, opening }: { onStart: () => void;
   );
 }
 
-export function Intro({ onDone, onSpeed, presetName }: { onDone: (name: string, color: StarterColor, deck: string[]) => void; onSpeed?: (name: string, color: StarterColor, deck: string[]) => void; presetName?: string }) {
+export function Intro({ onDone, onBack, presetName }: { onDone: (name: string, color: StarterColor, deck: string[]) => void; onBack?: () => void; presetName?: string }) {
   const [name, setName] = useState(presetName ?? '');
   const [color, setColor] = useState<StarterColor | null>(null);
   const [preview, setPreview] = useState<string[] | null>(null);
@@ -55,9 +55,9 @@ export function Intro({ onDone, onSpeed, presetName }: { onDone: (name: string, 
   };
   return (
     <div class="screen intro">
-      <Win title="Téa">
+      <Win title="Téa" onClose={onBack}>
         {presetName ? (
-          <p>Hey {presetName}! You're new here, right? Pick a Starter Deck. Each one has 40 cards.</p>
+          <p>Hey {presetName}! Welcome to Eternal Duelist Soul, the 2002 classic with its own cards. Pick a Starter Deck. Each one has 40 cards.</p>
         ) : (
           <>
             <p>Hey! You're new here, right? Tell me your name, then pick a Starter Deck. Each one has 40 cards.</p>
@@ -68,20 +68,6 @@ export function Intro({ onDone, onSpeed, presetName }: { onDone: (name: string, 
           </>
         )}
         <Menu items={STARTER_COLORS.map((c) => ({ label: `${c} Deck`, selected: color === c, note: STARTER_BLURB[c], onPick: () => pick(c) }))} />
-        {onSpeed && (
-          <Menu
-            items={[
-              {
-                label: 'Skip to Speed Duel',
-                note: 'this game gets a random Starter Deck',
-                onPick: () => {
-                  const c = STARTER_COLORS[seed % STARTER_COLORS.length];
-                  onSpeed(name.trim() || 'Duelist', c, buildStarterDeck(c, seed + STARTER_COLORS.indexOf(c)));
-                },
-              },
-            ]}
-          />
-        )}
       </Win>
       {preview && color && (
         <Win title={`${color} Deck · 40 cards`}>
@@ -99,7 +85,7 @@ export function Intro({ onDone, onSpeed, presetName }: { onDone: (name: string, 
   );
 }
 
-export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'switch' | 'delete' | 'speed' | 'controls';
+export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'speed' | 'controls';
 
 export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: Profile | null; onPick: (c: MenuChoice) => void }) {
   const d = calendarDate(save.day);
@@ -118,26 +104,22 @@ export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: 
           {save.pendingPacks > 0 && <b class="blink"> · {save.pendingPacks === 1 ? '1 pack' : `${save.pendingPacks} packs`} to open!</b>}
         </div>
       </div>
-      <Win title="Main Menu">
+      <Win title="Eternal Duelist Soul">
         <Menu
           items={[
+            { label: '◀ Speed Duel', note: 'back to the main game', onPick: () => onPick('speed') },
             ...(save.pendingPacks > 0 ? [{ label: 'Open Booster Pack', note: `${save.pendingPacks} waiting`, onPick: () => onPick('pack') }] : []),
             { label: 'Campaign', note: 'duel the computer', onPick: () => onPick('campaign') },
             { label: 'Link Battle', note: 'Eternal Duelist Soul rules: online or on one phone', onPick: () => onPick('link') },
-            { label: 'Speed Duel', note: 'its own decks: Speed Duel cards only', onPick: () => onPick('speed') },
             { label: 'Deck Edit', note: `Main ${save.main.length}/40`, onPick: () => onPick('deck') },
             { label: 'Record', onPick: () => onPick('record') },
             { label: 'Calendar', onPick: () => onPick('calendar') },
             { label: 'Password', onPick: () => onPick('password') },
             { label: `Controls: ${CONTROL_NAMES[controlsOf(save, 'eds')]}`, note: controlsOf(save, 'eds') === 'touch' ? 'tap and drag, like Master Duel' : 'the original game menus', onPick: () => onPick('controls') },
             ...fullscreenItem(fullOn),
-            { label: 'Switch Profile', note: "who's dueling?", onPick: () => onPick('switch') },
           ]}
         />
       </Win>
-      <button class="erase" onClick={() => onPick('delete')}>
-        Delete this profile
-      </button>
     </div>
   );
 }
