@@ -182,3 +182,38 @@
 .net-fail .csheet-btns {
   margin-top: 10px;
 }
+
+/* ---------- a screen broke: a way back (Crash.tsx) ---------- */
+.crash {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #06091c;
+  color: #f4f4ff;
+  font: 600 15px system-ui, -apple-system, sans-serif;
+  text-align: center;
+}
+.crash h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.crash p {
+  margin: 0;
+  max-width: 320px;
+  opacity: 0.85;
+}
+.crash .go {
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 22px;
+  border: 1px solid #fff2b8;
+  background: linear-gradient(#f7c948, #c98f12);
+  color: #1a1000;
+  font: inherit;
+}

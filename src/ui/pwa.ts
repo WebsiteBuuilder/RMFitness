@@ -3,15 +3,16 @@ import './sheets.css';
 
 const BASE = import.meta.env.BASE_URL ?? '/';
 const loadedAt = Date.now();
+declare const __BUILD_ID__: string;
 
 /** A small bar at the bottom: a new version is ready. Never reloads on its own mid-duel. */
-function showUpdateBar(update: () => void) {
-  if (document.querySelector('.update-bar')) return;
+function showUpdateBar(update: () => void, say = 'A new version of the game is ready.') {
+  document.querySelector('.update-bar')?.remove();
   const bar = document.createElement('div');
   bar.className = 'update-bar';
   bar.setAttribute('role', 'status');
   const text = document.createElement('span');
-  text.textContent = 'A new version of the game is ready.';
+  text.textContent = say;
   const later = document.createElement('button');
   later.textContent = 'Later';
   later.onclick = () => bar.remove();
@@ -57,6 +58,17 @@ export function registerServiceWorker() {
       w?.addEventListener('statechange', () => {
         if (w.state === 'installed' && sw.controller) offer(w);
       });
+    });
+    // An online opponent is on a newer build (src/sync/firebase.ts says so): fetch it and offer it.
+    // (an online duel carries on where it was after the reload)
+    window.addEventListener('eds-other-version', (e) => {
+      const theirs = parseInt(String((e as CustomEvent).detail), 36);
+      if (!(theirs > parseInt(__BUILD_ID__, 36))) return;
+      const say = 'Your opponent has a newer version of the game. Update so your duels stay in sync. You come straight back to this duel.';
+      reg
+        .update()
+        .catch(() => undefined)
+        .then(() => showUpdateBar(() => (reg.waiting ? reg.waiting.postMessage('skip-waiting') : location.reload()), say));
     });
     // Coming back to the app checks for a newer version.
     document.addEventListener('visibilitychange', () => {

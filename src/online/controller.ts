@@ -6,7 +6,7 @@ import type { DuelSession } from '../eds/session';
 import { newRoomCode } from '../sync/types';
 import { Presence, type OutgoingInvite } from './presence';
 import { AutoTransport, queueNet } from './autoNet';
-import { checkCloud, cloudState, onCloudState } from '../sync/cloud';
+import { checkCloud, cloudState, onCloudState, viaCloud } from '../sync/cloud';
 import { parseFriendCode, type Activity, type Transport } from './protocol';
 import { loadOnline, writeOnline } from './store';
 import type { BoardStats } from '../collection/rankings';
@@ -81,7 +81,7 @@ class OnlineController {
     this.mm = new Matchmaker({
       net: () => {
         // a search started while the check runs waits for it and lands on the right queue by itself
-        this.mmKind = cloudState() === 'off' ? 'peer' : 'cloud';
+        this.mmKind = viaCloud() ? 'cloud' : 'peer';
         return queueNet();
       },
       me: () => {

@@ -24,6 +24,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Nothing goes live unless every test passes.
+      - run: npm test
       # First deploy only: build the card database if it is not committed yet.
       - if: ${{ hashFiles('public/cards/cards.json') == '' }}
         uses: actions/setup-python@v5
