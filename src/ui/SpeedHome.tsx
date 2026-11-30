@@ -575,7 +575,7 @@ export function SpeedHome({
             <Tile art="Labyrinth Wall" title="Duel Labyrinth" sub="Roguelite runs, a new map every time" onPick={() => onSolo('labyrinth')} />
             <Tile art="Kuriboh" title="Practice Duel" sub="Any deck vs any duelist, no record" onPick={() => onSolo('practice')} />
             <h2 class="sdh-h">Extras</h2>
-            <Tile art="Exodia the Forbidden One" fy={22} title="Eternal Duelist Soul" sub="Minigame: the 2002 GBA classic, its own cards and saves" onPick={onEds} />
+            <Tile art="Exodia the Forbidden One" fy={22} title="Eternal Duelist Soul" sub="Classic minigame: the 2002 GBA game, its own cards and saves" onPick={onEds} />
           </>
         )}
 
@@ -658,7 +658,7 @@ export function SpeedHome({
                 ...(canRoom ? [{ label: `Home: ${room ? 'Duelist Room' : 'Plain menu'}`, note: room ? 'your Ace, Mate, trophies and deck in a room' : 'just the tiles, no room', onPick: () => setHomeLook(room ? 'plain' : 'room') }] : []),
                 ...fullscreenItem(fullOn),
                 { label: 'Speed Duel rules', onPick: () => (setSettings(false), setRules(true)) },
-                { label: 'Switch duelist', note: 'sign out, back to the sign-in screen', onPick: onSwitch },
+                { label: 'Switch duelist', note: 'sign out', onPick: onSwitch },
               ]}
             />
           </Win>

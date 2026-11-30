@@ -153,6 +153,11 @@ img.cimg {
 .screen {
   padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }
+/* Eternal Duelist Soul's menu and Téa's starter pick scroll clear of the floating Chat and Friends buttons */
+.screen.mainmenu,
+.screen.intro {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
+}
 .deckedit .msgwin {
   margin-bottom: calc(6px + env(safe-area-inset-bottom));
 }

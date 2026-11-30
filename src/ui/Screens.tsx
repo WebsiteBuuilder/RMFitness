@@ -85,7 +85,7 @@ export function Intro({ onDone, onBack, presetName }: { onDone: (name: string, c
   );
 }
 
-export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'switch' | 'delete' | 'speed' | 'controls';
+export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'delete' | 'speed' | 'controls';
 
 export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: Profile | null; onPick: (c: MenuChoice) => void }) {
   const d = calendarDate(save.day);
@@ -107,7 +107,7 @@ export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: 
       <Win title="Eternal Duelist Soul">
         <Menu
           items={[
-            { label: '◀ Back to Speed Duel', onPick: () => onPick('speed') },
+            { label: '◀ Speed Duel', note: 'back to the main game', onPick: () => onPick('speed') },
             ...(save.pendingPacks > 0 ? [{ label: 'Open Booster Pack', note: `${save.pendingPacks} waiting`, onPick: () => onPick('pack') }] : []),
             { label: 'Campaign', note: 'duel the computer', onPick: () => onPick('campaign') },
             { label: 'Link Battle', note: 'Eternal Duelist Soul rules: online or on one phone', onPick: () => onPick('link') },
@@ -117,7 +117,6 @@ export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: 
             { label: 'Password', onPick: () => onPick('password') },
             { label: `Controls: ${CONTROL_NAMES[controlsOf(save, 'eds')]}`, note: controlsOf(save, 'eds') === 'touch' ? 'tap and drag, like Master Duel' : 'the original game menus', onPick: () => onPick('controls') },
             ...fullscreenItem(fullOn),
-            { label: 'Switch Profile', note: "who's dueling?", onPick: () => onPick('switch') },
           ]}
         />
       </Win>

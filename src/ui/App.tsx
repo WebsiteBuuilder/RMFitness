@@ -343,8 +343,8 @@ export function App() {
   };
 
   const pickProfile = (p: Profile) => {
-    // Speed Duel is the game: everyone opens there. A new duelist gets a blank Eternal Duelist Soul
-    // save (kept in memory until they play it: Téa offers the starters the first time they open it from Extras).
+    // Speed Duel is the game: everyone opens there. A new duelist gets a blank Eternal Duelist Soul save
+    // (it also holds their control style); Téa offers the starters the first time they open it from Extras.
     const s = loadSave(p.id) ?? newSave(p.alias);
     setProfile(p);
     setSaveState(s);
@@ -1217,7 +1217,6 @@ export function App() {
 
   const onMenu = (c: MenuChoice) => {
     if (c === 'delete') return setConfirmDelete(true);
-    if (c === 'switch') return switchProfile();
     if (c === 'controls') return setSave(withControls(save, 'eds', controlsOf(save, 'eds') === 'touch' ? 'classic' : 'touch'));
     if (c === 'speed' && profile) setSpeedSaveState(speedSaveOf(profile.id, true));
     setScreen(c);
@@ -1325,9 +1324,6 @@ export function App() {
             <p>Couldn't load the Speed Duel cards. Check the connection and try again.</p>
             <button class="gbtn" onClick={tryLoadSpeed}>
               Try again
-            </button>
-            <button class="gbtn" onClick={() => setScreen('menu')}>
-              Back
             </button>
           </div>
         ) : (
