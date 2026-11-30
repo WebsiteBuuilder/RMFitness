@@ -41,7 +41,7 @@ import { boardStatsOf } from './Rankings';
 import { postProfileRank } from './RankedLadder';
 import { rematchDock } from './Rematch';
 import type { Series } from '../eds/session';
-import { Avatar, ProfilePicker } from './Profiles';
+import { ProfilePicker } from './Profiles';
 import { accounts } from '../accounts';
 import { Calendar, Campaign, DeckEdit, Intro, MainMenu, PackOpen, Password, Record, Title, type MenuChoice } from './Screens';
 import { Menu, Overlay, Win } from './Window';
@@ -176,7 +176,6 @@ export function App() {
   const [mySeat, setMySeat] = useState<Pid>(0);
   /** the profile sitting in Player 2's seat of a hotseat duel, if any */
   const [p2Profile, setP2Profile] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   /** Speed Duel: this profile's decks and record, and which game the current duel belongs to */
   const [speedSave, setSpeedSaveState] = useState<SpeedSave | null>(null);
   const [duelMode, setDuelMode] = useState<GameMode>('eds');
@@ -433,7 +432,6 @@ export function App() {
     setSaveState(null);
     setSpeedSaveState(null);
     setSoloMode(null);
-    setConfirmDelete(false);
     setScreen('profiles');
   };
 
@@ -870,7 +868,7 @@ export function App() {
   }, [profile, save, speedSave, screen]);
   // The floating Friends button only shows on menus with no buttons along the bottom; the
   // Speed Duel side has its own Friends row on the Duel tab, and invites still pop up anywhere.
-  useEffect(() => online.showButton(!!profile && !!save && (screen === 'menu' || screen === 'link')), [profile, save, screen]);
+  useEffect(() => online.showButton(!!profile && !!save && screen === 'link'), [profile, save, screen]);
 
   /** The game the duel on screen belongs to (a guest follows the host's game). */
   const gameOf = (): GameMode => session?.engine.state.rules?.mode ?? session?.seats[0].mode ?? duelMode;
@@ -1216,7 +1214,6 @@ export function App() {
   }
 
   const onMenu = (c: MenuChoice) => {
-    if (c === 'delete') return setConfirmDelete(true);
     if (c === 'controls') return setSave(withControls(save, 'eds', controlsOf(save, 'eds') === 'touch' ? 'classic' : 'touch'));
     if (c === 'speed' && profile) setSpeedSaveState(speedSaveOf(profile.id, true));
     setScreen(c);
@@ -1225,33 +1222,6 @@ export function App() {
   const menu = (
     <>
       <MainMenu save={save} profile={profile} onPick={onMenu} />
-      {confirmDelete && (
-        <Overlay onClose={() => setConfirmDelete(false)}>
-          <Win title="Delete this profile?" onClose={() => setConfirmDelete(false)}>
-            <div class="pconfirm">
-              <Avatar p={profile} size="small" />
-              <p>
-                Delete <b>{profile.alias}</b>
-                {profile.name !== profile.alias ? ` (${profile.name})` : ''}?{' '}
-                {profile.uid ? 'It leaves this phone, but their progress stays in their account, so they can log in again any time.' : 'All of their cards, decks and record will be gone for good.'}
-              </p>
-            </div>
-            <Menu
-              items={[
-                { label: 'Keep it', onPick: () => setConfirmDelete(false) },
-                {
-                  label: `Delete ${profile.alias}`,
-                  onPick: () => {
-                    accounts.remove(profile); // a shared account keeps its progress; only this phone's copy goes
-                    online.forget(profile.id);
-                    switchProfile();
-                  },
-                },
-              ]}
-            />
-          </Win>
-        </Overlay>
-      )}
     </>
   );
 
@@ -1324,6 +1294,9 @@ export function App() {
             <p>Couldn't load the Speed Duel cards. Check the connection and try again.</p>
             <button class="gbtn" onClick={tryLoadSpeed}>
               Try again
+            </button>
+            <button class="gbtn" onClick={switchProfile}>
+              Switch duelist
             </button>
           </div>
         ) : (

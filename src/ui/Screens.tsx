@@ -85,7 +85,7 @@ export function Intro({ onDone, onBack, presetName }: { onDone: (name: string, c
   );
 }
 
-export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'delete' | 'speed' | 'controls';
+export type MenuChoice = 'campaign' | 'link' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'speed' | 'controls';
 
 export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: Profile | null; onPick: (c: MenuChoice) => void }) {
   const d = calendarDate(save.day);
@@ -120,9 +120,6 @@ export function MainMenu({ save, profile, onPick }: { save: SaveFile; profile?: 
           ]}
         />
       </Win>
-      <button class="erase" onClick={() => onPick('delete')}>
-        Delete this profile
-      </button>
     </div>
   );
 }
