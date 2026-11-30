@@ -359,7 +359,7 @@ function PwField({
           <EyeIcon open={!show} />
         </button>
       </span>
-      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && hint && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count (A ≠ a). Tap the eye to check.'}</span>}
+      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && hint && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count. Tap the eye to check.'}</span>}
     </label>
   );
 }
