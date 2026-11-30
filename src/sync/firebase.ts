@@ -1,6 +1,6 @@
 import type { GameEvent, LoggedEvent } from './events';
 import { AdapterBase, SyncAdapter } from './types';
-import { cloudState, denied, onlineDb, type Db } from './cloud';
+import { cloudHome, cloudState, denied, onlineDb, roomOpened, type Db } from './cloud';
 import { screenProposal } from '../eds/session';
 
 export const NET_NO_ROOM = 'No room with that code. Check the 4 letters, or create a room.';
@@ -22,7 +22,7 @@ const REJOIN_MS = 3_000;
 /** Each phone in a room says "still here, with this many moves" this often (a tiny write). */
 export const BEAT_MS = 4_000;
 /** A beat the server hasn't taken in this long: the connection only looks alive (a phone back from sleep). Open it again. */
-export const ACK_MS = 7_000;
+export const ACK_MS = 12_000;
 /** ...after the game comes back to the screen it gets this long */
 const WAKE_ACK_MS = 3_500;
 /** Behind the host's count of moves this long: fetch the room's log again (a move went missing on the way). */
@@ -76,6 +76,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.roomCode = roomCode.toUpperCase();
     this.isHost = isHost;
     this.setStatus('connecting', 'Connecting…');
+    roomOpened(true);
     void this.start();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onWake);
     if (typeof window !== 'undefined') window.addEventListener('online', this.onNetwork);
@@ -98,14 +99,14 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.hiddenAt = 0;
     if (!this.everLinked) return;
     if (!this.online) this.rejoin();
-    else if (away >= 1500) this.beat(WAKE_ACK_MS);
+    else if (away >= 1500) this.beat(WAKE_ACK_MS, true);
   };
 
   /** The network came back (Wi-Fi to mobile data and so on): check the connection at once. */
   private onNetwork = () => {
     if (this.closed || !this.everLinked) return;
     if (!this.online) this.rejoin();
-    else this.beat(WAKE_ACK_MS);
+    else this.beat(WAKE_ACK_MS, true);
   };
 
   /** Rooms go through the service once this phone has checked it can use it (src/sync/cloud.ts). */
@@ -323,36 +324,44 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
    * One beat: this phone's count of moves, for the other phone to compare. If the server doesn't
    * take it within `wait`, the connection is dead however it looks: open it again (the duel carries on).
    */
-  private beat(wait: number) {
+  private beat(wait: number, fresh = false) {
     const db = this.db;
     if (!db || this.closed || !this.ready || !this.online) return;
+    // (a hidden game's timers are slowed down by the phone: it checks again when it comes back)
+    if (!fresh && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    // after each forced reconnect a slow connection gets longer (12 s, 24 s, 48 s): it isn't kicked over and over
+    const limit = wait * 2 ** Math.min(this.kicks, 2);
     const run = this.run;
-    if (this.ackWait && this.ackWait.run === run) {
-      // one is already on its way: it gets the shorter of the two waits
-      if (Date.now() - this.ackWait.at > wait) this.dead();
+    if (!fresh && this.ackWait && this.ackWait.run === run) {
+      // one is already on its way (it has its own countdown)
+      if (Date.now() - this.ackWait.at > limit) this.dead();
       return;
     }
+    // (back from the background: the beat from before the screen went off doesn't count, a new one does)
     const mark = { run, at: Date.now() };
     this.ackWait = mark;
-    db.set(`${this.base}/beat/${this.role}`, { n: this.events.length, ep: this.ep, v: BUILD }).then(
-      () => {
-        if (this.ackWait === mark) this.ackWait = null;
-      },
-      () => {
-        if (this.ackWait === mark) this.ackWait = null;
-      },
-    );
-    this.later(wait, () => {
+    const done = () => {
+      if (this.ackWait === mark) this.ackWait = null;
+    };
+    db.set(`${this.base}/beat/${this.role}`, { n: this.events.length, ep: this.ep, v: BUILD }).then(() => {
+      this.kicks = 0;
+      done();
+    }, done);
+    this.later(limit, () => {
       if (this.ackWait === mark && this.online) this.dead();
     });
     this.compare(db);
   }
+
+  /** forced reconnects in a row with no beat answered in between */
+  private kicks = 0;
 
   /** The connection stopped carrying anything: drop it and open the room again. */
   private dead() {
     if (this.closed) return;
     console.warn('online room: no answer from the server, reconnecting');
     this.ackWait = null;
+    this.kicks++;
     this.rejoin();
   }
 
@@ -363,12 +372,14 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       this.versionSaid = true;
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('eds-other-version', { detail: b.v }));
     }
+    if (b.n !== this.other?.n || b.ep !== this.other?.ep) this.otherMovedAt = Date.now();
     this.other = b;
     this.compare(db);
   }
 
-  /** the other phone's latest beat */
+  /** the other phone's latest beat, and when its count of moves last changed */
   private other: Beat = null;
+  private otherMovedAt = 0;
 
   /** Compares move counts with the other phone (on each of its beats, and each of this phone's). */
   private compare(db: Db) {
@@ -377,13 +388,14 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const now = Date.now();
     if (this.isHost) {
       // the guest is missing moves this phone has: one of its writes got lost on the way, write them again
-      if (b.n < this.events.length) {
-        this.repairSince ||= now;
+      // (only when its count has stood still a while, behind moves logged well before that: a busy
+      // exchange, where its beat is simply a few seconds old, writes nothing again)
+      if (b.n < this.events.length && now - this.otherMovedAt >= REPAIR_MS && now - (this.events[b.n]?.ts ?? now) >= REPAIR_MS) {
         if (now - this.repairSince >= REPAIR_MS) {
           this.repairSince = now;
           for (const ev of this.events.slice(b.n, b.n + 60)) this.write(`${this.base}/log/${this.ep}/${ev.seq}`, JSON.stringify(ev));
         }
-      } else this.repairSince = 0;
+      }
       return;
     }
     // the host has moves this phone never got: fetch the log again if it doesn't catch up by itself
@@ -428,6 +440,9 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     });
   }
 
+  /** the guest's proposals already taken into the log (by their keys) */
+  private taken = new Set<string>();
+
   private async openAsHost(db: Db) {
     const run = this.run;
     let mine = false;
@@ -466,6 +481,9 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       db.onValue(`${this.base}/quit`, (v) => this.onQuit(v, db.uid)),
       db.onChildAdded(`${this.base}/in`, (key, v) => {
         void db.remove(`${this.base}/in/${key}`).catch(() => {});
+        // (a move the guest sent again after a reconnect, when the first one had got here after all: taken once)
+        if (this.taken.has(key)) return;
+        this.taken.add(key);
         if (typeof v !== 'string') return;
         try {
           const m = JSON.parse(v) as { ep?: number; ev?: GameEvent };
@@ -494,7 +512,9 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       /* no storage: sweep */
     }
     try {
-      const rooms = ((await db.get('net/rooms')) ?? {}) as Record<string, { meta?: Meta }>;
+      // (the service's index hands over only the old rooms; the older shared account has none, so it reads them all)
+      const old = db.serverNow() - 6 * 3600_000;
+      const rooms = ((cloudHome() === 'root' && db.upTo ? await db.upTo('net/rooms', 'meta/at', old) : await db.get('net/rooms')) ?? {}) as Record<string, { meta?: Meta }>;
       for (const [code, r] of Object.entries(rooms)) {
         const at = r?.meta?.at;
         if (code !== this.roomCode && (typeof at !== 'number' || db.serverNow() - at > 6 * 3600_000)) void db.remove(`net/rooms/${code}`).catch(() => {});
@@ -588,7 +608,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     this.ep++;
     this.events = [];
     this.emit();
-    void this.db.set(`${this.base}/ep`, this.ep).catch(() => {});
+    this.write(`${this.base}/ep`, this.ep);
     void this.db.remove(`${this.base}/log/${old}`).catch(() => {});
   }
 
@@ -602,6 +622,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     if (this.closed) return;
     const tookWin = this.abandoned();
     this.closed = true;
+    roomOpened(false);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onWake);
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onNetwork);
     if (this.lostTimer) clearInterval(this.lostTimer);

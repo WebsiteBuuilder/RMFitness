@@ -21,12 +21,9 @@ const scope = new URL(self.registration.scope);
 const local = (path) => new URL(path, scope).href;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((c) => c.addAll(JSON.parse(SHELL).map(local)))
-      .catch(() => undefined),
-  );
+  // (a download that fails part-way fails the install: the working version stays in charge, and
+  // the next visit tries again, instead of a half-saved new one taking over)
+  event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(JSON.parse(SHELL).map(local))));
 });
 
 self.addEventListener('activate', (event) => {

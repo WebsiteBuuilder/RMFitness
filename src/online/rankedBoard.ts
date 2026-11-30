@@ -1,11 +1,12 @@
 // The Ranked leaderboard everyone shares: each duelist's rank this season goes up to the online
-// service (net/rk/<season>/<duelist>), and every phone reads the whole season back, so you see
+// service (net/rk2/<season>/<duelist>: { s: its place on the ladder, j: the line }), and every phone
+// reads the season's best BOARD_MAX back (the service's index on s: never the whole list), so you see
 // your brother's rank even when he isn't online, and anyone else who plays the game.
 //
 // Lines are stored as JSON text, like the rest of online play. It's bragging rights only: nothing reads it to pay a prize, because a phone could post
 // anything. What comes back is cleaned before it's shown. With no online service the
 // leaderboard falls back to the duelists this phone knows (see Rankings.tsx).
-import { checkCloud, onlineDb } from '../sync/cloud';
+import { checkCloud, cloudHome, onlineDb } from '../sync/cloud';
 import { ASCEND_LEVEL, ASCEND_TIER, KING, PHARAOH_LEVEL, TOP, starsAt, tierFloor, type RankedProgress } from '../eds/speedCampaign/ranked';
 
 /** One duelist's line on the shared leaderboard. */
@@ -32,7 +33,7 @@ export interface BoardPost {
 export const BOARD_MAX = 100;
 
 const keyOf = (id: string) => id.replace(/[.#$[\]/]/g, '_').slice(0, 64) || 'x';
-const path = (season: string) => `net/rk/${season}`;
+const path = (season: string) => `net/rk2/${season}`;
 
 /** How far up the whole ladder a rank is, in stars (a Pharaoh Point counts as one): sorts the board. */
 export function ladderScore(step: number, stars: number, kp: number): number {
@@ -130,7 +131,7 @@ export async function postRanked(id: string, name: string, color: string, p: Ran
   try {
     if ((await checkCloud()) !== 'on') return;
     const db = await onlineDb();
-    await db.set(`${path(p.season)}/${key}`, JSON.stringify(body));
+    await db.set(`${path(p.season)}/${key}`, { s: climbScore(body), j: JSON.stringify(body) });
     last = sig;
   } catch (e) {
     console.warn('ranked board:', e);
@@ -147,7 +148,8 @@ export function watchRanked(season: string, cb: (rows: BoardPost[] | null) => vo
       if ((await checkCloud()) !== 'on' || done) return;
       const db = await onlineDb();
       if (done) return;
-      stop = db.onValue(path(season), (v) => cb(boardFrom(v)), () => cb(null));
+      const lines = (v: unknown) => cb(boardFrom(v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, { j?: unknown }>).map(([k, r]) => [k, r?.j])) : null));
+      stop = cloudHome() === 'root' && db.onTop ? db.onTop(path(season), 's', BOARD_MAX, lines, () => cb(null)) : db.onValue(path(season), lines, () => cb(null));
     } catch {
       cb(null);
     }

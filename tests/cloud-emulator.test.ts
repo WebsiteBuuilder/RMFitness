@@ -37,8 +37,10 @@ async function phone(): Promise<Db & { off(): void; on(): void }> {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   const database = getDatabase(app);
   connectDatabaseEmulator(database, '127.0.0.1', 9000);
-  const relay = RELAY ? await relaySignIn(auth) : ((await signInAnonymously(auth)), null);
-  const db = await makeDb(database, `phone${n}-${Math.random().toString(36).slice(2, 8)}`, relay);
+  const relay = RELAY ? await relaySignIn(auth) : null;
+  // (the net/ section: each phone's own sign-in id, which the rules check rooms against)
+  const id = RELAY ? `phone${n}-${Math.random().toString(36).slice(2, 8)}` : (await signInAnonymously(auth)).user.uid;
+  const db = await makeDb(database, id, relay);
   rawGet = async (p) => (await get(ref(database, p))).val();
   return Object.assign(db, { off: () => goOffline(database), on: () => goOnline(database) });
 }
@@ -71,6 +73,17 @@ async function main() {
     check(await no(a.set('net/rooms', null)), 'or every room at once');
     check(await no(a.set('net/gc/all/x', { f: 'a', n: 'A', t: 'x'.repeat(500), at: 1 })), 'an oversized chat line is refused');
     check(await no(a.set('net/rooms/ABCD/log/0/0', 'x'.repeat(50000))), 'an oversized move is refused');
+    // rooms belong to their host: another phone can't write its moves, take it over or delete it
+    const own = 'O' + code().slice(0, 3);
+    await a.transaction(`net/rooms/${own}/meta`, () => ({ host: a.uid, at: a.now }));
+    check(!(await no(a.set(`net/rooms/${own}/log/0/0`, '{}'))), 'the host writes its room\'s moves');
+    check(await no(b.set(`net/rooms/${own}/log/0/1`, '{}')), 'another phone cannot write moves into it');
+    check(await no(b.set(`net/rooms/${own}/meta`, { host: b.uid, at: 1 })), 'or take it over');
+    check(await no(b.remove(`net/rooms/${own}`)), 'or delete it');
+    check(await no(b.set(`net/rooms/${own}/left`, 'someone-else')), 'or claim a win in someone else\'s name');
+    check(!(await no(b.set(`net/rooms/${own}/in/k1`, '{}'))), 'but it can propose a move');
+    await a.remove(`net/rooms/${own}`);
+    check(await no(get(ref(odb, 'net'))) && (await no(a.get('net'))), 'nobody downloads all of online play in one go');
     // the names index: a name points at the duelist who claimed it, and only they can change it
     const nameApp = (k: string) => {
       const app = initializeApp({ apiKey: 'demo-key', projectId: 'demo-eds', databaseURL: 'http://127.0.0.1:9000?ns=demo-eds-default-rtdb' }, k);
@@ -222,7 +235,7 @@ async function main() {
   await wait(14000);
   check(back.status !== 'error' && /to rejoin/.test(back.detail), "and waits on the host's clock instead of \"no room\"");
   // the host took the abandoned win meanwhile: the guest is told
-  await c2.set(`net/rooms/${room}/left`, 'host-phone');
+  await c2.set(`net/rooms/${room}/left`, c2.uid);
   check(await until(() => back.status === 'error') && /took the win/.test(back.detail), 'the phone that walked away hears the other took the win');
   back.close();
   a.on();

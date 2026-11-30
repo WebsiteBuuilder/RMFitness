@@ -20,21 +20,22 @@
       }
     },
     "net": {
-      ".read": "auth != null",
       "probe": {
         "$id": {
-          ".write": "auth != null",
-          ".validate": "$id.length <= 40 && newData.hasChildren(['at'])"
+          ".write": "auth != null && $id === auth.uid",
+          ".validate": "newData.hasChildren(['at'])"
         }
       },
       "who": {
         "$id": {
+          ".read": "auth != null",
           ".write": "auth != null",
           ".validate": "$id.length <= 64"
         }
       },
       "mail": {
         "$id": {
+          ".read": "auth != null",
           ".write": "auth != null && !newData.exists()",
           ".validate": "$id.length <= 64",
           "$key": {
@@ -45,12 +46,14 @@
       },
       "gc": {
         "on": {
+          ".read": "auth != null",
           "$code": {
             ".write": "auth != null",
             ".validate": "$code.length <= 64 && newData.hasChildren(['n', 'at']) && newData.child('n').isString() && newData.child('n').val().length <= 40"
           }
         },
         "all": {
+          ".read": "auth != null",
           "$key": {
             ".write": "auth != null",
             ".validate": "newData.hasChildren(['f', 't', 'at']) && newData.child('t').isString() && newData.child('t').val().length <= 200 && (!newData.child('n').exists() || newData.child('n').val().length <= 40)"
@@ -58,6 +61,7 @@
         },
         "dm": {
           "$code": {
+            ".read": "auth != null",
             ".write": "auth != null && !newData.exists()",
             ".validate": "$code.length <= 64",
             "$key": {
@@ -69,6 +73,7 @@
       },
       "rk": {
         "$season": {
+          ".read": "auth != null",
           ".validate": "$season.length <= 16",
           "$key": {
             ".write": "auth != null",
@@ -76,11 +81,37 @@
           }
         }
       },
+      "rk2": {
+        "$season": {
+          ".read": "auth != null",
+          ".indexOn": [
+            "s"
+          ],
+          ".validate": "$season.length <= 16",
+          "$key": {
+            ".write": "auth != null",
+            ".validate": "$key.length <= 64 && newData.hasChildren(['s', 'j']) && newData.child('s').isNumber() && newData.child('j').isString() && newData.child('j').val().length <= 4000"
+          }
+        }
+      },
       "rooms": {
+        ".read": "auth != null",
+        ".indexOn": [
+          "meta/at"
+        ],
         "$code": {
-          ".write": "auth != null",
+          ".write": "auth != null && !newData.exists() && (!data.child('meta/host').exists() || data.child('meta/host').val() === auth.uid || data.child('meta/at').val() < now - 21600000)",
           ".validate": "$code.length <= 16",
+          "meta": {
+            ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('at').val() < now - 21600000)",
+            ".validate": "newData.child('host').val() === auth.uid"
+          },
+          "ep": {
+            ".write": "auth != null && root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid",
+            ".validate": "newData.isNumber()"
+          },
           "log": {
+            ".write": "auth != null && root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid",
             "$ep": {
               "$n": {
                 ".validate": "newData.isString() && newData.val().length <= 40000"
@@ -88,9 +119,36 @@
             }
           },
           "in": {
+            ".write": "auth != null && root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid && !newData.exists()",
             "$key": {
+              ".write": "auth != null",
               ".validate": "newData.isString() && newData.val().length <= 40000"
             }
+          },
+          "hostOn": {
+            ".write": "auth != null && root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid"
+          },
+          "guestOn": {
+            ".write": "auth != null && (root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid || !newData.exists() || newData.val() === auth.uid)"
+          },
+          "beat": {
+            "h": {
+              ".write": "auth != null && root.child('net/rooms/' + $code + '/meta/host').val() === auth.uid"
+            },
+            "g": {
+              ".write": "auth != null"
+            }
+          },
+          "left": {
+            ".write": "auth != null",
+            ".validate": "newData.val() === auth.uid"
+          },
+          "quit": {
+            ".write": "auth != null",
+            ".validate": "newData.val() === auth.uid"
+          },
+          "$other": {
+            ".validate": false
           }
         }
       }

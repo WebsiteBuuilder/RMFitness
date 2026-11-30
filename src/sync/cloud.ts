@@ -38,6 +38,12 @@ export interface Db {
   serverNow(): number;
   /** drops the connection and opens it again at once (after a phone wakes up, or Rejoin) */
   kick?(): void;
+  /** the children whose `child` value is at most `max` (an index on the service keeps it from reading the rest) */
+  upTo?(path: string, child: string, max: number): Promise<Record<string, unknown> | null>;
+  /** follows the `n` children with the highest `child` value */
+  onTop?(path: string, child: string, n: number, cb: (v: unknown) => void, err?: (e: Error) => void): () => void;
+  /** lets the connection go (a phone idle in the background) or opens it again */
+  idle?(off: boolean): void;
 }
 
 /** The service said no (the database rules don't allow it yet). */
@@ -152,16 +158,19 @@ async function open(): Promise<Db> {
   // use, so online play adds no second connection to the service.
   try {
     const { db } = await phoneApp();
-    await phoneUid();
+    const uid = await phoneUid();
     const fb = await import('firebase/database');
-    const probe = fb.ref(db, `net/probe/${phoneId()}`);
+    const probe = fb.ref(db, `net/probe/${uid}`);
     await fb.set(probe, { at: fb.serverTimestamp() });
     void fb.remove(probe).catch(() => {});
     where = 'root';
-    return makeDb(db, phoneId(), null);
+    watchIdle();
+    // (the phone's own sign-in id: the rules check rooms and the like against it)
+    return makeDb(db, uid, null);
   } catch (e) {
-    // (the service's rules don't have net/ yet, or this phone can't sign in on its own: the shared account)
-    if (!denied(e)) console.warn('online service (own sign-in):', e);
+    // only when the service turns it away (older rules, or own sign-ins switched off): anything
+    // else (a bad connection) is tried again the usual way, so phones never split between the two
+    if (!denied(e) && !/operation-not-allowed|admin-restricted/.test(String((e as { code?: string })?.code ?? ''))) throw e;
   }
   // older rules: the shared account
   const { initializeApp, getApps } = await import('firebase/app');
@@ -177,7 +186,9 @@ async function open(): Promise<Db> {
     connectDatabaseEmulator(db, emu, 9000);
   }
   where = 'relay';
-  return makeDb(db, phoneId(), await relaySignIn(auth));
+  const made = await makeDb(db, phoneId(), await relaySignIn(auth));
+  watchIdle();
+  return made;
 }
 
 /**
@@ -212,7 +223,40 @@ export async function makeDb(db: Database, uid: string, relay: string | null): P
       fb.goOffline(db);
       fb.goOnline(db);
     },
+    upTo: async (p, child, max) => (await fb.get(fb.query(r(p), fb.orderByChild(child), fb.endAt(max)))).val(),
+    onTop: (p, child, n, cb, err) => fb.onValue(fb.query(r(p), fb.orderByChild(child), fb.limitToLast(n)), (s) => cb(s.val()), err),
+    idle: (off) => (off ? fb.goOffline(db) : fb.goOnline(db)),
   };
+}
+
+/** Duel rooms open on this phone: the connection stays up for them, however long the game is hidden. */
+let roomsOpen = 0;
+export function roomOpened(open: boolean) {
+  roomsOpen = Math.max(0, roomsOpen + (open ? 1 : -1));
+}
+/** Hidden this long, outside a duel: the phone lets its connection go (the free plan allows 100 at once). */
+const IDLE_MS = 5 * 60_000;
+let idleWatching = false;
+
+function watchIdle() {
+  if (idleWatching || typeof document === 'undefined') return;
+  idleWatching = true;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let asleep = false;
+  document.addEventListener('visibilitychange', () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (document.visibilityState === 'hidden') {
+      timer = setTimeout(() => {
+        if (roomsOpen > 0 || document.visibilityState !== 'hidden') return;
+        asleep = true;
+        void ready?.then((db) => db.idle?.(true));
+      }, IDLE_MS);
+    } else if (asleep) {
+      asleep = false;
+      void ready?.then((db) => db.idle?.(false));
+    }
+  });
 }
 
 export type CloudState = 'unknown' | 'checking' | 'on' | 'off';
@@ -280,7 +324,7 @@ export function checkCloud(): Promise<CloudState> {
     const timeout = new Promise<'slow'>((res) => (timer = setTimeout(() => res('slow'), CHECK_MS)));
     const attempt = (async () => {
       const db = await onlineDb();
-      const probe = `net/probe/${db.uid.slice(0, 20)}`;
+      const probe = `net/probe/${db.uid}`;
       await db.set(probe, { uid: db.uid, at: db.now });
       await db.remove(probe);
       return 'ok' as const;
