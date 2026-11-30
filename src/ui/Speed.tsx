@@ -133,7 +133,8 @@ export function SpeedHub({
   profile,
   save,
   onSave,
-  onExit,
+  onEds,
+  onSwitch,
   onCpu,
   onLink,
 }: {
@@ -154,7 +155,10 @@ export function SpeedHub({
   profile: Profile;
   save: SpeedSave;
   onSave: (s: SpeedSave) => void;
-  onExit: () => void;
+  /** opens Eternal Duelist Soul, the GBA-era game kept as an extra */
+  onEds: () => void;
+  /** signs out, back to the sign-in screen */
+  onSwitch: () => void;
   onCpu: (o: SpeedOpponent) => void;
   onLink: (c: SpeedLinkChoice) => void;
 }) {
@@ -214,7 +218,7 @@ export function SpeedHub({
     };
   });
 
-  if (save.decks.length === 0) return <StarterPick onSchool={onSchool && (() => onSchool(true))} onPick={(d) => onSave({ ...withStarter(save, d), decks: [d], active: d.id })} onExit={onExit} />;
+  if (save.decks.length === 0) return <StarterPick onSchool={onSchool && (() => onSchool(true))} onPick={(d) => onSave({ ...withStarter(save, d), decks: [d], active: d.id })} onExit={onSwitch} />;
 
   if (sub === 'decks') return <DeckList save={save} onSave={onSave} onEdit={(id, mode) => (setEditing(id), setEditMode(mode), setSub('edit'))} onBack={() => setSub('menu')} />;
   if (sub === 'edit' && editing) {
@@ -268,7 +272,8 @@ export function SpeedHub({
         onSchool={onSchool && (() => onSchool())}
         onTag={onTag}
         onRaid={onRaid}
-        onExit={onExit}
+        onEds={onEds}
+        onSwitch={onSwitch}
         go={setSub}
         pass={{ note: `Tier ${tierAt(shownTrack(save).xp)}`, ready: toClaim(save), onOpen: () => setSub('pass') }}
         cpus={speedOpponents().map((o) => (o.name === 'Téa Gardner' ? 'Tea Gardner' : o.name))}

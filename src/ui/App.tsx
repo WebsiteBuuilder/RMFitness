@@ -6,7 +6,7 @@ import { SpeedHub, speedHubBack, type SpeedLinkChoice, type SpeedOpponent } from
 import { ConfirmSheet } from './ConfirmSheet';
 import { SpeedResult, type ResultReward, type SpeedResultData } from './SpeedResult';
 import { DuelSession, useDuelSession, type SessionView } from '../eds/session';
-import { addToTrunk, controlsOf, deckProblems, loadProfiles, loadSave, newSave, withControls, writeSave, type ControlStyle, type Profile, type SaveFile } from '../eds/save';
+import { controlsOf, deckProblems, loadProfiles, loadSave, newSave, withControls, writeSave, type ControlStyle, type Profile, type SaveFile } from '../eds/save';
 import type { DuelState, Pid } from '../eds/types';
 import { LocalAdapter } from '../sync/local';
 import { DuelChat } from './DuelChat';
@@ -86,32 +86,10 @@ import { DuelSchool, schoolBack } from './Tutorial';
 import { replayOf, saveReplay, type Replay } from '../eds/replays';
 import { ReplayPlayer } from './Replay';
 
-/** The game a duelist was last in on this phone ('speed' or the EDS 'menu'). */
-const lastGame = (id: string): string | null => {
-  try {
-    return localStorage.getItem(`eds.lastGame.${id}`);
-  } catch {
-    return null;
-  }
-};
-const hasSpeedSave = (id: string): boolean => {
-  try {
-    return localStorage.getItem(`eds.speed.${id}`) !== null;
-  } catch {
-    return false;
-  }
-};
 /** How long the board settles before the computer thinks (counted inside its usual pause). */
 const THINK_BEAT = 300;
-const setLastGame = (id: string, g: string) => {
-  try {
-    localStorage.setItem(`eds.lastGame.${id}`, g);
-  } catch {
-    /* storage full */
-  }
-};
 
-type Screen = 'title' | 'profiles' | 'intro' | 'menu' | 'campaign' | 'link' | 'duel' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'speed';
+type Screen = 'title' | 'profiles' | 'menu' | 'campaign' | 'link' | 'duel' | 'deck' | 'record' | 'calendar' | 'password' | 'pack' | 'speed';
 
 function makeOnline(code: string, isHost: boolean): SyncAdapter {
   // rooms live on the online service whenever it can be used (still checking counts: the room waits for it)
@@ -365,16 +343,16 @@ export function App() {
   };
 
   const pickProfile = (p: Profile) => {
-    const s = loadSave(p.id);
-    // a duelist logging in on a new phone opens in Speed Duel if that's where their decks are
-    const game = lastGame(p.id) ?? (hasSpeedSave(p.id) ? 'speed' : null);
+    // Speed Duel is the game: everyone opens there. A new duelist gets a blank Eternal Duelist Soul
+    // save (kept in memory until they play it: Téa offers the starters the first time they open it from Extras).
+    const s = loadSave(p.id) ?? newSave(p.alias);
     setProfile(p);
     setSaveState(s);
     setSpeedSaveState(speedSaveOf(p.id, true));
     online.setProfile(p);
-    setScreen(!s ? 'intro' : pendingJoin ? 'link' : game === 'speed' ? 'speed' : 'menu');
+    setScreen(pendingJoin ? 'link' : 'speed');
     // an online duel this phone was in when the game closed (a refresh, a crash): straight back in
-    const live = s && !pendingJoin ? liveRoomOf(p.id) : null;
+    const live = !pendingJoin ? liveRoomOf(p.id) : null;
     if (live && cloudState() !== 'off') resumeRoom(live);
   };
   /** Opens the online room a duel was left in: the room kept every move, so it carries on where it was. */
@@ -431,10 +409,6 @@ export function App() {
     }, 20_000);
     return () => clearInterval(timer);
   }, [session]);
-  // Remembers which game this duelist was in, so a stay-logged-in visit opens straight into it.
-  useEffect(() => {
-    if (profile && (screen === 'speed' || screen === 'menu')) setLastGame(profile.id, screen);
-  }, [profile, screen]);
   /** Title tapped: the duelist kept logged in on this phone goes straight in. */
   const [resuming, setResuming] = useState<string | null>(null);
   const start = () => {
@@ -1203,7 +1177,13 @@ export function App() {
     if (screen === 'speed' && !soloMode && speedHubBack()) return true;
     // The solo modes step back through their own sheets and screens.
     if (screen === 'speed' && (soloMode || tagOpen || raidOpen)) return soloBack();
-    if (screen !== 'title' && screen !== 'profiles' && screen !== 'intro' && screen !== 'menu' && screen !== 'duel') {
+    // Speed Duel's home is the top: back leaves the game. Eternal Duelist Soul's menu goes back to it.
+    if (screen === 'speed') return false;
+    if (screen === 'menu') {
+      setScreen('speed');
+      return true;
+    }
+    if (screen !== 'title' && screen !== 'profiles' && screen !== 'duel') {
       setScreen('menu');
       return true;
     }
@@ -1213,32 +1193,7 @@ export function App() {
   if (screen === 'title') return <Title hasSave={loadProfiles().length > 0} who={accounts.stayed()?.alias} opening={resuming} onStart={start} />;
   if (!profile) return <ProfilePicker onPick={pickProfile} joining={pendingJoin} />;
 
-  if (!save) {
-    return (
-      <Intro
-        presetName={profile.alias}
-        onDone={(_name, color, deck) => {
-          const s = newSave(profile.alias);
-          s.starter = color;
-          s.main = deck;
-          // EDS keeps deck cards out of the trunk, so the trunk starts empty.
-          addToTrunk(s, []);
-          setSave(s);
-          setScreen(pendingJoin ? 'link' : 'menu');
-        }}
-        onSpeed={(_name, color, deck) => {
-          const s = newSave(profile.alias);
-          s.starter = color;
-          s.main = deck;
-          addToTrunk(s, []);
-          setSave(s);
-          setLastGame(profile.id, 'speed');
-          setSpeedSaveState(speedSaveOf(profile.id, true));
-          setScreen(pendingJoin ? 'link' : 'speed');
-        }}
-      />
-    );
-  }
+  if (!save) return null;
 
   if (!dbReady)
     return dbFailed ? (
@@ -1256,7 +1211,7 @@ export function App() {
     const code = pendingJoin;
     setPendingJoin(null);
     history.replaceState(null, '', location.pathname);
-    openSession({ mode: 'join', code });
+    openSession({ mode: 'join', code }, 'speed');
     return null;
   }
 
@@ -1336,6 +1291,18 @@ export function App() {
 
   // what kind of duel is on, for the soundtrack's theme ("By the moment")
   setMusicScene({ ranked: soloDuel.current?.ctx.kind === 'ranked', raid: !!raidHost.current, online: !!session?.adapter.roomCode && !hotseat && !cpu });
+  // Eternal Duelist Soul (an extra now): the first time it opens, Téa offers the starter decks.
+  if (screen === 'menu' && !save.starter && save.main.length === 0)
+    return (
+      <Intro
+        presetName={profile.alias}
+        onBack={() => setScreen('speed')}
+        onDone={(_name, color, deck) => {
+          // EDS keeps deck cards out of the trunk, so the trunk starts empty.
+          setSave({ ...save, starter: color, main: deck });
+        }}
+      />
+    );
   switch (screen) {
     case 'campaign':
       return <Campaign save={save} onBack={() => setScreen('menu')} onDuel={startCampaign} />;
@@ -1474,7 +1441,7 @@ export function App() {
         );
       return (
         <>
-          <SpeedHub key={`${profile.id}:${hubNonce}`} open={hubGo.current} onOpened={() => (hubGo.current = null)} onSchool={(first) => setSchool(first ? 'first' : 'open')} onTag={() => setTagOpen(true)} onRaid={() => setRaidOpen(true)} controls={controlsOf(save, 'speed')} onControls={() => setSave(withControls(save, 'speed', controlsOf(save, 'speed') === 'touch' ? 'classic' : 'touch'))} onSolo={setSoloMode} profile={profile} save={speedSave ?? speedSaveOf(profile.id)} onSave={setSpeedSave} onExit={() => setScreen('menu')} onCpu={startSpeedCpu} onLink={(c) => openSession(c, 'speed')} />
+          <SpeedHub key={`${profile.id}:${hubNonce}`} open={hubGo.current} onOpened={() => (hubGo.current = null)} onSchool={(first) => setSchool(first ? 'first' : 'open')} onTag={() => setTagOpen(true)} onRaid={() => setRaidOpen(true)} controls={controlsOf(save, 'speed')} onControls={() => setSave(withControls(save, 'speed', controlsOf(save, 'speed') === 'touch' ? 'classic' : 'touch'))} onSolo={setSoloMode} profile={profile} save={speedSave ?? speedSaveOf(profile.id)} onSave={setSpeedSave} onEds={() => setScreen('menu')} onSwitch={switchProfile} onCpu={startSpeedCpu} onLink={(c) => openSession(c, 'speed')} />
           {unfinished && (
             <Overlay>
               <Win title="Unfinished duel">

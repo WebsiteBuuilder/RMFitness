@@ -569,3 +569,23 @@
 .login .overlay .palias {
   font-family: inherit;
 }
+
+/* ---------- the title screen (tap to start) wears the same logo ---------- */
+.title.login {
+  gap: 0;
+}
+.title.login .login-logo {
+  margin-bottom: 44px;
+}
+.title.login .press {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--lg-gold2);
+}
+.title.login .title-foot {
+  font-family: inherit;
+  color: var(--lg-dim);
+  padding: 0 12px;
+}
