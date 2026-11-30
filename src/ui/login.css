@@ -32,7 +32,7 @@
   height: 90vmax;
   margin-left: -45vmax;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0deg, #f2c14e33 40deg, transparent 90deg, transparent 180deg, #6f8cff2a 220deg, transparent 270deg);
+  background: conic-gradient(from 0deg, transparent 0deg, #f2c14e66 40deg, transparent 90deg, transparent 180deg, #6f8cff44 220deg, transparent 270deg);
   mask: radial-gradient(circle, transparent 38%, #000 40%, #000 62%, transparent 64%);
   -webkit-mask: radial-gradient(circle, transparent 38%, #000 40%, #000 62%, transparent 64%);
   animation: login-spin 24s linear infinite !important;
@@ -134,6 +134,8 @@
   grid-template-columns: 1fr 1fr;
   margin: 0 -18px 10px;
   border-bottom: 1px solid var(--lg-line);
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
 }
 .login-tabs button {
   font: inherit;
@@ -238,7 +240,7 @@
 }
 .login-chip.on {
   border-color: var(--lg-gold);
-  background: #2a2a1a;
+  background: #f2c14e1f;
 }
 .login-chip:active {
   transform: scale(0.97);
@@ -353,18 +355,140 @@
   padding: 8px 12px;
 }
 
-/* the manage sheet keeps the old profile tiles */
-.ptiles.manage {
-  margin: 14px 0 6px;
+/* switching tabs: the fields slide in; errors drop in */
+.login-fields {
+  animation: login-fade 0.18s ease-out both;
+}
+@keyframes login-fade {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.login-err {
+  animation: login-err-in 0.16s ease-out both;
+}
+@keyframes login-err-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.login-go.busy {
+  opacity: 1 !important;
+}
+.login-spin {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+  border-radius: 50%;
+  border: 3px solid #2a160044;
+  border-top-color: #2a1600;
+  animation: login-spin 0.7s linear infinite;
+}
+
+/* the password box: the eye sits inside it, on the right */
+.login .pfield .pw-row {
+  position: relative;
+  display: block;
+}
+.login .pfield .pw-row input {
+  padding-right: 50px;
+}
+.login .pw-eye {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  min-width: 0;
+  min-height: 0;
+  width: 46px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 10px 10px 0;
+  background: none;
+  color: var(--lg-dim);
+}
+.login .pw-eye:active {
+  color: var(--lg-gold);
+}
+
+/* the manage sheet: one row per duelist */
+.login-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 2px;
+}
+.login-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-line);
+  background: #0b1430;
+  color: var(--lg-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+.login-row > span:not(.pavatar) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.login-row i {
+  font-style: normal;
+  font-size: 22px;
+  color: var(--lg-dim);
+}
+.login-row .pavatar.small,
+.login .overlay .pform-head .pavatar.small {
+  width: 36px;
+  height: 36px;
+  font-size: 15px;
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  box-shadow: none;
+  font-family: inherit;
+  font-weight: 800;
 }
 
 /* short phones (iPhone SE): tighter so everything fits without scrolling */
 @media (max-height: 700px) {
   .login {
-    gap: 10px;
+    gap: 8px;
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  .ll-top {
+    font-size: 11px;
+    margin-bottom: 4px;
   }
   .ll-main {
-    font-size: clamp(30px, 10vw, 40px);
+    font-size: clamp(28px, 9vw, 36px);
+  }
+  .ll-sub {
+    margin-top: 5px;
+    font-size: 11px;
+  }
+  .login-tabs button {
+    min-height: 44px;
+    padding: 10px 8px 8px;
+  }
+  .login-hint {
+    margin-top: 6px;
+  }
+  .login-manage {
+    min-height: 36px;
+    padding: 4px 12px;
   }
   .login .pfield {
     margin: 7px 0;
@@ -378,7 +502,9 @@
   .login-glow,
   .ll-main::after,
   .login-logo,
-  .login-card {
+  .login-card,
+  .login-fields,
+  .login-err {
     animation: none !important;
   }
 }

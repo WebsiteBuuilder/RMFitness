@@ -71,6 +71,7 @@ export function ProfilePicker({ onPick, joining }: { onPick: (p: Profile) => voi
     playBlip();
     setMode(m);
     setErr(null);
+    setPw('');
     setPw2('');
     if (m === 'up') setName('');
     setTimeout(() => nameRef.current?.focus({ preventScroll: true }), 0);
@@ -102,11 +103,7 @@ export function ProfilePicker({ onPick, joining }: { onPick: (p: Profile) => voi
   const signIn = async () => {
     const t = await accounts.findByName(name);
     if (!t) {
-      return setErr(
-        accounts.state === 'offline'
-          ? `Can't reach the duelist server, and ${name.trim()} isn't on this phone yet. Check your internet and try again.`
-          : `No duelist goes by ${name.trim()}. Check the spelling, or tap New Duelist to make one.`,
-      );
+      return setErr(accounts.state === 'offline' ? `Can't reach the server, and ${name.trim()} isn't on this phone. Check your internet.` : `No duelist called ${name.trim()}. Check the spelling or tap New Duelist.`);
     }
     // an old profile that never had a password: this password becomes its first one
     if (t.kind === 'local' && t.firstTime) return setSheet({ kind: 'login', tile: t, pw });
@@ -128,8 +125,8 @@ export function ProfilePicker({ onPick, joining }: { onPick: (p: Profile) => voi
     ev.preventDefault();
     if (busy) return;
     unlockAudio();
-    if (!name.trim()) return setErr('Type your duelist name.'), nameRef.current?.focus();
-    if (!pw) return setErr('Type your password.'), pwRef.current?.focus();
+    if (!name.trim()) return (setErr('Type your duelist name.'), nameRef.current?.focus());
+    if (!pw) return (setErr('Type your password.'), pwRef.current?.focus());
     setBusy(true);
     setErr(null);
     try {
@@ -181,34 +178,36 @@ export function ProfilePicker({ onPick, joining }: { onPick: (p: Profile) => voi
           </div>
         )}
 
-        <label class="pfield">
-          <span>Duelist name</span>
-          <input
-            ref={nameRef}
-            name="username"
-            value={name}
-            maxLength={ALIAS_MAX}
-            placeholder={up ? 'Pick a name for duels' : 'Your duelist name'}
-            autoComplete="username"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellcheck={false}
-            enterKeyHint="next"
-            onKeyDown={(ev) => {
-              if (ev.key === 'Enter' && !pw) (ev.preventDefault(), pwRef.current?.focus());
-            }}
-            onInput={(ev) => (setName((ev.target as HTMLInputElement).value), setErr(null))}
-          />
-        </label>
-        <PwField label={up ? 'Password (4 or more characters)' : 'Password'} value={pw} onInput={(v) => (setPw(v), setErr(null))} fresh={up} inputRef={pwRef} />
-        {up && <PwField label="Type it again" again value={pw2} onInput={(v) => (setPw2(v), setErr(null))} fresh />}
+        <div class="login-fields" key={mode}>
+          <label class="pfield">
+            <span>Duelist name</span>
+            <input
+              ref={nameRef}
+              name="username"
+              value={name}
+              maxLength={ALIAS_MAX}
+              placeholder={up ? 'Pick a name for duels' : 'Your duelist name'}
+              autoComplete="username"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellcheck={false}
+              enterKeyHint="next"
+              onKeyDown={(ev) => {
+                if (ev.key === 'Enter' && !pw) (ev.preventDefault(), pwRef.current?.focus());
+              }}
+              onInput={(ev) => (setName((ev.target as HTMLInputElement).value), setErr(null))}
+            />
+          </label>
+          <PwField label={up ? 'Password (4 or more characters)' : 'Password'} value={pw} onInput={(v) => (setPw(v), setErr(null))} fresh={up} inputRef={pwRef} hint={!!err} />
+          {up && <PwField label="Type it again" again value={pw2} onInput={(v) => (setPw2(v), setErr(null))} fresh />}
+        </div>
         {err && (
           <p class="err login-err" role="alert">
             {err}
           </p>
         )}
-        <button type="submit" class="login-go" disabled={busy || (up && loading)}>
-          {busy ? 'One moment…' : up ? 'Create & Duel' : 'Duel!'}
+        <button type="submit" class={`login-go ${busy ? 'busy' : ''}`} disabled={busy || (up && loading)}>
+          {busy ? <span class="login-spin" aria-label="Signing in" /> : up ? 'Create & Duel' : 'Duel!'}
         </button>
         {up && <p class="login-hint">Use this name and password to sign in on any phone or computer.</p>}
       </form>
@@ -284,16 +283,14 @@ function ManageSheet({ tiles, onTap, onClose }: { tiles: Tile[]; onTap: (t: Tile
     <Overlay onClose={onClose}>
       <Win title="Duelists on this phone" onClose={onClose}>
         <p class="hint">Tap a duelist to rename them, change their password or take them off this phone.</p>
-        <div class="ptiles manage">
+        <div class="login-rows">
           {tiles.map(
             (t) =>
               t.kind === 'local' && (
-                <button type="button" key={t.p.id} class="ptile editing" onClick={() => (playBlip(), onTap(t))}>
-                  <span class="pav-wrap">
-                    <Avatar p={t.p} />
-                    <span class="pedit">✎</span>
-                  </span>
-                  <span class="palias">{t.p.alias}</span>
+                <button type="button" key={t.p.id} class="login-row" onClick={() => (playBlip(), onTap(t))}>
+                  <Avatar p={t.p} size="small" />
+                  <span>{t.p.alias}</span>
+                  <i aria-hidden="true">›</i>
                 </button>
               ),
           )}
@@ -303,7 +300,36 @@ function ManageSheet({ tiles, onTap, onClose }: { tiles: Tile[]; onTap: (t: Tile
   );
 }
 
-function PwField({ label, value, onInput, autoFocus, fresh, again, inputRef }: { label: string; value: string; onInput: (v: string) => void; autoFocus?: boolean; fresh?: boolean; again?: boolean; inputRef?: Ref<HTMLInputElement> }) {
+/** an eye (crossed out when the password is showing) */
+function EyeIcon({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {!open && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+function PwField({
+  label,
+  value,
+  onInput,
+  autoFocus,
+  fresh,
+  again,
+  inputRef,
+  hint = true,
+}: {
+  label: string;
+  value: string;
+  onInput: (v: string) => void;
+  autoFocus?: boolean;
+  fresh?: boolean;
+  again?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  hint?: boolean;
+}) {
   const [show, setShow] = useState(false);
   const [caps, setCaps] = useState(false);
   // a keyboard event knows whether Caps Lock is on (computers); phones have no Caps Lock key
@@ -330,10 +356,10 @@ function PwField({ label, value, onInput, autoFocus, fresh, again, inputRef }: {
           onInput={(ev) => onInput((ev.target as HTMLInputElement).value)}
         />
         <button type="button" class="pw-eye" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}>
-          {show ? 'Hide' : 'Show'}
+          <EyeIcon open={!show} />
         </button>
       </span>
-      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count (A ≠ a). Tap Show to check.'}</span>}
+      {caps ? <span class="pw-case caps">Caps Lock is on. Capitals count.</span> : !again && hint && <span class="pw-case">{show ? 'Capitals count: check each letter above.' : 'Capitals count (A ≠ a). Tap Show to check.'}</span>}
     </label>
   );
 }
@@ -359,9 +385,13 @@ function LoginSheet({ tile, title, pw: typed, onClose, onDone }: { tile: Tile; t
     setBusy(true);
     setErr(null);
     let r: LoginResult;
-    if (tile.kind === 'cloud') r = await accounts.logInCloud(tile.d as CloudDuelist, pw);
-    else if (firstTime || rename !== null) r = await accounts.setFirstPassword(tile.p, pw, rename ?? undefined);
-    else r = await accounts.logIn(tile.p, pw);
+    try {
+      if (tile.kind === 'cloud') r = await accounts.logInCloud(tile.d as CloudDuelist, pw);
+      else if (firstTime || rename !== null) r = await accounts.setFirstPassword(tile.p, pw, rename ?? undefined);
+      else r = await accounts.logIn(tile.p, pw);
+    } catch (e) {
+      r = { ok: false, why: 'other', message: `Something went wrong (${e instanceof Error ? e.message : String(e)}). Try again.` };
+    }
     setBusy(false);
     if (r.ok) return onDone(r.p);
     if (r.why === 'taken') setRename((n) => n ?? '');
@@ -428,12 +458,12 @@ function EditSheet({ p, onClose, onRemoved }: { p: Profile; onClose: () => void;
     let cur = p;
     if (alias.trim() !== p.alias) {
       const r = await accounts.rename(p, alias);
-      if (!r.ok) return setBusy(false), setErr(r.message);
+      if (!r.ok) return (setBusy(false), setErr(r.message));
       cur = r.p;
     }
     if (pw) {
       const r = await accounts.changePassword(cur, pw);
-      if (!r.ok) return setBusy(false), setErr(r.message);
+      if (!r.ok) return (setBusy(false), setErr(r.message));
     }
     setBusy(false);
     onClose();

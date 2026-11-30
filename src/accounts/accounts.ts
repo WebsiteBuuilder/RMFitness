@@ -108,11 +108,15 @@ export class Accounts {
   async findByName(alias: string): Promise<Tile | null> {
     const a = alias.trim().toLowerCase();
     if (!a) return null;
-    const mine = this.localTiles().find((t) => t.kind === 'local' && t.p.alias.trim().toLowerCase() === a);
+    const named = (x: string) => x.trim().toLowerCase() === a;
+    const mine = this.localTiles().find((t) => t.kind === 'local' && named(t.p.alias));
     if (mine) return mine;
     if (!this.backend) return null;
     const fresh = await this.tiles(); // a fresh list, so a duelist made on another phone a minute ago is found
-    return fresh.find((t) => t.kind === 'cloud' && t.d.alias.trim().toLowerCase() === a) ?? null;
+    const d = this.cloudList?.find((x) => named(x.alias));
+    if (!d) return null;
+    // renamed on another phone: this phone still has them under their old name
+    return fresh.find((t) => (t.kind === 'local' ? t.p.uid : t.d.uid) === d.uid) ?? null;
   }
 
   /** Is this duelist name used by someone else (on this phone or in the shared accounts)? */
@@ -153,6 +157,8 @@ export class Accounts {
       }
       this.state = 'on';
       await setLock(p.id, pw, this.st); // the password may have changed on another phone
+      const d = this.cloudList?.find((x) => x.uid === p.uid);
+      if (d && d.alias !== p.alias) updateProfile(p.id, p.name === p.alias ? d.alias : p.name, d.alias); // renamed on another phone
       const pulled = await this.reconcile(p);
       return { ok: true, p: loadProfiles().find((x) => x.id === p.id) ?? p, note: pulled ? 'pulled' : undefined };
     }

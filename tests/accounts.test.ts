@@ -293,6 +293,16 @@ async function main() {
   found = await P.acc.findByName('rex');
   check(!!found && found.kind === 'local' && found.firstTime, 'an old profile without a password is found as first time, so it sets a password and keeps its progress');
 
+  // renamed on another phone: this phone still holds them under the old name
+  C.use();
+  await C.acc.logIn(loadProfiles()[0], 'blue-eyes');
+  await C.acc.rename(loadProfiles()[0], 'Pharaoh');
+  E.use();
+  found = await E.acc.findByName('pharaoh');
+  check(!!found && found.kind === 'local' && found.p.alias === 'Seto', 'a duelist renamed on another phone is found here by the new name');
+  r = found && found.kind === 'local' ? await E.acc.logIn(found.p, 'blue-eyes') : { ok: false, why: 'other', message: '' };
+  check(r.ok && r.p.alias === 'Pharaoh' && loadProfiles().some((x) => x.alias === 'Pharaoh'), 'signing in takes the new name onto this phone too');
+
   // ---------- removing from a phone keeps the account ----------
   B.use();
   const pb = loadProfiles()[0];
