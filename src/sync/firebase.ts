@@ -7,7 +7,7 @@ export const NET_NO_ROOM = 'No room with that code. Check the 4 letters, or crea
 export const NET_UNREACHABLE = "Can't reach the online server. Check your Wi-Fi or mobile data.";
 export const NET_HOST_LEFT = 'Your opponent left the room.';
 export const NET_TAKEN = 'That room code is already in use. Create a new room.';
-export const NET_FULL = 'That room already has two duelists. Ask for a new room code.';
+export const NET_FULL = 'That room already has two duelists. If one of them was you on another phone or browser, start a new room.';
 
 export const NET_THEY_QUIT = 'Your opponent left the duel. The win is yours.';
 export const NET_TOOK_WIN = 'Your opponent took the win. You were gone over two minutes, so the duel went to them.';
@@ -21,15 +21,15 @@ export const ABANDON_MS = 120_000;
 /** A dropped room tries again by itself this often. */
 const REJOIN_MS = 3_000;
 /** Each phone in a room says "still here, with this many moves" this often (a tiny write). */
-export const BEAT_MS = 4_000;
+export const BEAT_MS = 3_000;
 /** A beat the server hasn't taken in this long: the connection only looks alive (a phone back from sleep). Open it again. */
 export const ACK_MS = 12_000;
 /** ...after the game comes back to the screen it gets this long */
 const WAKE_ACK_MS = 3_500;
 /** Behind the host's count of moves this long: fetch the room's log again (a move went missing on the way). */
-const BEHIND_MS = 2_500;
+const BEHIND_MS = 1_500;
 /** The other phone behind on moves this long: the host writes them again (one of its writes was lost). */
-const REPAIR_MS = 6_000;
+const REPAIR_MS = 3_500;
 
 declare const __BUILD_ID__: string;
 /** This build of the game: both phones say theirs, so an out-of-date one can be told to update. */
@@ -441,8 +441,30 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     });
   }
 
-  /** the guest's proposals already taken into the log (by their keys) */
-  private taken = new Set<string>();
+  /** the guest's proposals already taken into the log (by their keys): kept on the phone, so a reload remembers them */
+  private taken = new Set<string>(this.loadTaken());
+
+  private loadTaken(): string[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(`eds.taken.${this.roomCode}`) ?? '[]');
+      return Array.isArray(v) ? v.filter((k) => typeof k === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private keepTaken() {
+    try {
+      localStorage.setItem(`eds.taken.${this.roomCode}`, JSON.stringify([...this.taken].slice(-300)));
+    } catch {
+      /* no storage: this session still remembers */
+    }
+  }
+
+  /** the duel itself has begun (the room's lobby is over) */
+  private started() {
+    return this.events.some((e) => (e as { type?: string }).type === 'START');
+  }
 
   private async openAsHost(db: Db) {
     const run = this.run;
@@ -484,6 +506,8 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
       db.onValue(`${this.base}/guestOn`, (v) => {
         this.otherHere = !!v;
         this.showLink();
+        // a guest who goes before the duel starts frees the second seat (for the friend who meant to come)
+        if (!v && !this.started()) this.later(5000, () => !this.otherHere && !this.started() && void db.remove(`${this.base}/guest`).catch(() => {}));
       }),
       db.onValue(`${this.base}/left`, (v) => this.onLeft(v, db.uid)),
       db.onValue(`${this.base}/quit`, (v) => this.onQuit(v, db.uid)),
@@ -492,6 +516,7 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
         // (a move the guest sent again after a reconnect, when the first one had got here after all: taken once)
         if (this.taken.has(key)) return;
         this.taken.add(key);
+        this.keepTaken();
         if (typeof v !== 'string') return;
         try {
           const m = JSON.parse(v) as { ep?: number; ev?: GameEvent };
@@ -637,6 +662,8 @@ export class FirebaseAdapter extends AdapterBase implements SyncAdapter {
     const tookWin = this.abandoned();
     this.closed = true;
     roomOpened(false);
+    // a guest leaving before the duel starts gives the seat back
+    if (!this.isHost && this.db && !this.started()) void this.db.remove(`${this.base}/guest`).catch(() => {});
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onWake);
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onNetwork);
     if (this.lostTimer) clearInterval(this.lostTimer);

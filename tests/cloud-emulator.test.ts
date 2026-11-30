@@ -88,6 +88,8 @@ async function main() {
     check(await no(c3.set(`net/rooms/${own}/quit`, c3.uid)), 'or end the duel for them');
     check(await no(c3.set(`net/rooms/${own}/beat/g`, { n: 0 })), 'or beat for the guest');
     check(await no(c3.get('net/rooms')), 'live rooms cannot be listed');
+    check(await no(c3.get(`net/rooms/${own}/log`)), "a phone that isn't in a room can't watch its moves, even with the code");
+    check(!(await no(b.get(`net/rooms/${own}/log`))), 'its guest can');
     await a.remove(`net/rooms/${own}`);
     check(await no(a.get('net')), 'nobody downloads all of online play in one go');
     // the names index: a name points at the duelist who claimed it, and only they can change it
@@ -299,6 +301,17 @@ async function main() {
   check(await until(() => h3Log.length === 7 && g3Log.length === 7), 'the guest\'s moves get through again');
   h3.close();
   g3.close();
+  // a guest who leaves before the duel starts gives the second seat back
+  const room4 = 'T' + code().slice(0, 3);
+  const h4 = new FirebaseAdapter(room4, true, async () => a);
+  const g4 = new FirebaseAdapter(room4, false, async () => b);
+  check(await until(() => h4.status === 'connected' && g4.status === 'connected'), 'a fourth room links');
+  g4.close();
+  const c4 = await phone();
+  const g5 = new FirebaseAdapter(room4, false, async () => c4);
+  check(await until(() => h4.status === 'connected' && g5.status === 'connected', 15000), 'and a different duelist can take the seat');
+  h4.close();
+  g5.close();
   host.close();
   lost.close();
   clash.close();
