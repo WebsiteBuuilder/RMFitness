@@ -9,6 +9,8 @@ import { CHAT_MAX, cleanChat, type ChatLine, type DuelSession } from '../eds/ses
 import type { Pid } from '../eds/types';
 import * as sfx from './duelSfx';
 import { bubbleMs, canSend, EMOTES, HOLD_MS, isEmote, MINE_MS, PENDING_MS, phrasesFor, quickEmotes, SPAM_MS } from './chatRules';
+import { holdLink, letGo, type VoiceInfo, type VoiceLink } from './voiceLink';
+import { hintShown, hintsLeft, roomKey, setHear, setVoiceMode, TAP_MS, useHear, useVoiceMode, VOICE_MODES, VOICE_NAMES } from './voiceRules';
 import './chat.css';
 
 /** a light tap on the phone (Android; iPhone browsers have none) as a line goes out or comes in */
@@ -25,6 +27,21 @@ const buzz = () => {
  * clear of the room's window (lobby, who goes first); 'top' in the top corner, over the result screen.
  */
 export type ChatPlace = 'duel' | 'low' | 'top';
+
+/** The room's voice link while voice is on (kept across the room's screens), and what it's doing. */
+function useVoice(owner: object, on: boolean, key: string, seat: Pid): [VoiceLink | null, VoiceInfo | null] {
+  const [link, setLink] = useState<VoiceLink | null>(null);
+  const [info, setInfo] = useState<VoiceInfo | null>(null);
+  useEffect(() => {
+    if (!on || (seat !== 0 && seat !== 1)) return (setLink(null), setInfo(null));
+    const l = holdLink(owner, key, seat);
+    setLink(l);
+    setInfo(l.info);
+    const off = l.onChange(() => setInfo(l.info));
+    return () => (off(), letGo(l));
+  }, [on, key, seat]);
+  return [link, info];
+}
 
 export function DuelChat({
   session,
@@ -78,6 +95,19 @@ export function DuelChat({
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const opp: Pid = mySeat === 0 ? 1 : 0;
+  // Voice (voiceLink.ts): Hold to talk / Open mic replace the typed chat: the button is a mic, a quick tap
+  // brings up the emotes (and a way to type when wanted). "Voice off" is the typed chat as it always was.
+  const vmode = useVoiceMode();
+  const hear = useHear();
+  // (the room's first entry's time: something only the two phones in it know, for the voice names)
+  const first = session.log[0] as { ts?: number; seq?: number } | undefined;
+  const voiceOn = vmode !== 'text' && !!session.adapter.roomCode && typeof first?.ts === 'number';
+  const [link, vinfo] = useVoice(session, voiceOn, roomKey(session.adapter.kind, session.adapter.roomCode ?? '', `${first?.ts}:${first?.seq}`), mySeat);
+  const voice = voiceOn && !!link && !!vinfo;
+  useEffect(() => void link?.setMode(vmode), [link, vmode]);
+  useEffect(() => void link?.setHear(hear), [link, hear]);
+  // (something happening in the room: a caller that gave up on a quiet other phone tries again)
+  useEffect(() => void link?.wake(), [link, session.log.length]);
   const shown = muted ? chat.filter((l) => l.player === mySeat) : chat;
   const pendingCount = session.chatPending.length;
   const failed = session.chatPending.some((p) => Date.now() - p.at >= PENDING_MS);
@@ -344,6 +374,59 @@ export function DuelChat({
     document.addEventListener('pointercancel', cancel, true);
     return () => (document.removeEventListener('pointermove', move, true), document.removeEventListener('pointerup', up, true), document.removeEventListener('pointercancel', cancel, true));
   }, [ring, holds]);
+  // The mic button: held, you talk (Hold to talk); a quick tap brings up the emotes, or closes the typed chat.
+  // (Open mic: held, it hushes you instead)
+  const pressAt = useRef(0);
+  const airTimer = useRef<number>();
+  useEffect(() => () => clearTimeout(airTimer.current), []);
+  /** the button's ring filling while a hold becomes talking (the press never feels dead) */
+  const [pressing, setPressing] = useState(false);
+  const micDown = (e: PointerEvent) => {
+    if (e.button > 0) return;
+    pressAt.current = Date.now();
+    if (!open) setPressing(true);
+    try {
+      // (the finger sliding off the button while talking doesn't cut you off)
+      (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    } catch {
+      /* not supported */
+    }
+    if (open) return;
+    link?.wake();
+    link?.prime();
+    clearTimeout(airTimer.current);
+    // (on the air only once it's clearly a hold, with a buzz as the cue)
+    airTimer.current = window.setTimeout(() => pressAt.current && (link?.press(), buzz(), setHintOn(false)), TAP_MS);
+  };
+  const micUp = () => {
+    clearTimeout(airTimer.current);
+    setPressing(false);
+    if (!pressAt.current) return;
+    const tap = Date.now() - pressAt.current < TAP_MS;
+    pressAt.current = 0;
+    link?.release();
+    heldUpAt.current = Date.now();
+    if (!tap) return;
+    if (open) return setOpen(false);
+    setRing((r) => !r);
+  };
+  const micCancel = () => (clearTimeout(airTimer.current), setPressing(false), (pressAt.current = 0), link?.release());
+  // The first duels with voice: a tip by the mic says how it works (gone at the first touch, or after a few seconds).
+  const [hintOn, setHintOn] = useState(false);
+  useEffect(() => {
+    if (!voice || place !== 'duel' || !hintsLeft(vmode)) return;
+    hintShown(vmode);
+    setHintOn(true);
+    const t = window.setTimeout(() => setHintOn(false), 6000);
+    return () => clearTimeout(t);
+  }, [voice, place, vmode]);
+  useEffect(() => void ((ring || open) && setHintOn(false)), [ring, open]);
+  // (a keyboard or controller's press: the emotes)
+  const micClick = (e: MouseEvent) => {
+    if (e.detail !== 0) return;
+    if (open) return setOpen(false);
+    setRing((r) => !r);
+  };
   const fabTap = () => {
     if (held.current || Date.now() - heldUpAt.current < 400) return;
     if (ring) return setRing(false);
@@ -443,8 +526,74 @@ export function DuelChat({
     </button>
   ));
 
+  // The emotes ring's voice row: how to talk (tap to change), hearing them, your own mute on Open mic, and typing.
+  const voiceStatus = !voiceOn
+    ? ''
+    : vinfo?.mic === 'denied'
+      ? 'Mic blocked: allow the microphone for this site in your browser settings.'
+      : vinfo?.state === 'blocked'
+        ? "Voice can't get through on this network. Emotes still work."
+        : vinfo?.state === 'on'
+          ? vmode === 'ptt'
+            ? `Voice on with ${theirName} · hold the mic to talk`
+            : link?.muted
+              ? "Voice on · you're muted"
+              : `Voice on · ${theirName} can hear you`
+          : `Waiting for ${theirName} to turn on voice…`;
+  const voiceRow = (
+    <div class="voice-row">
+      <div class="voice-seg" role="radiogroup" aria-label="Voice chat">
+        {VOICE_MODES.map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={vmode === m} class={vmode === m ? 'on' : ''} onClick={() => (link?.setMode(m), setVoiceMode(m))}>
+            {m === 'ptt' ? 'Hold' : m === 'open' ? 'Open mic' : 'Off'}
+            <span class="sr">{` (${VOICE_NAMES[m]})`}</span>
+          </button>
+        ))}
+      </div>
+      {voiceOn && vinfo?.mic === 'denied' && (
+        <button type="button" class="voice-tog" onClick={() => link?.retryMic()}>
+          Try the mic again
+        </button>
+      )}
+      {voiceOn && vmode === 'open' && (
+        <button type="button" class={`voice-tog ${link?.muted ? 'off' : ''}`} onClick={() => (link?.setOpenMuted(!link.muted), setTick((n) => n + 1))} aria-pressed={!!link?.muted}>
+          Me <span aria-hidden="true">{link?.muted ? '🔇' : '🎙️'}</span>
+          <span class="sr">{link?.muted ? ' (muted: tap to unmute)' : ' (tap to mute yourself)'}</span>
+        </button>
+      )}
+      {voiceOn && (
+        <button type="button" class={`voice-tog ${hear ? '' : 'off'}`} onClick={() => setHear(!hear)} aria-pressed={!hear} aria-label={hear ? `Mute ${theirName}'s voice` : `Hear ${theirName}'s voice again`}>
+          <span class="voice-who">{theirName}</span> <span aria-hidden="true">{hear ? '🔊' : '🔇'}</span>
+        </button>
+      )}
+      {voiceOn && (
+        <button type="button" class="voice-tog" onClick={() => (setRing(false), setOpen(true))} aria-label="Type a message">
+          <span aria-hidden="true">⌨️</span> Type
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <>
+      {hintOn && voice && !ring && !open && (
+        <div class={`voice-hint at-${place} ${classic ? 'classic' : ''}`} role="status">
+          {vmode === 'ptt' ? <><b>Hold</b> the mic to talk · <b>tap</b> for emotes</> : <><b>Open mic</b> · hold to hush · tap for emotes</>}
+        </div>
+      )}
+      {/* the other player talking: their name with a moving sound mark, where their lines show */}
+      {voice && vinfo.speaking && hear && !open && theirBubbles.length === 0 && (
+        <div class={`chat-bubbles at-${place} ${classic ? 'classic' : ''}`} aria-hidden="true">
+          <div class="chat-bubble voice-talk" ref={(el) => void (link && (link.levelEl = el))}>
+            <b>{theirName}</b>
+            <span class="voice-bars">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+        </div>
+      )}
       {/* their lines by their name, under their bar; a tap opens the chat, taps around it go through */}
       {theirBubbles.length > 0 && !open && (
         <div class={`chat-bubbles at-${place} ${classic ? 'classic' : ''}`} aria-live="polite">
@@ -474,7 +623,8 @@ export function DuelChat({
       )}
       {ring && !open && (
         <>
-          <div ref={ringBox} class={`chat-ring at-${place}`} role="menu" aria-label="Quick chat">
+          <div ref={ringBox} class={`chat-ring at-${place} ${voice ? 'voice' : ''}`} role="menu" aria-label="Quick chat">
+            {voiceStatus && <p class={`voice-status ${vinfo?.state === 'on' && vinfo.mic !== 'denied' ? 'ok' : ''}`}>{voiceStatus}</p>}
             <div class="chat-ring-emotes">
               {quickEmotes(moment).map((t) => (
                 <button key={t} type="button" role="menuitem" data-say={t} class={`chat-emote ${aim === t ? 'aim' : ''}`} onClick={() => quick(t)} aria-label={`Send ${t}`}>
@@ -482,7 +632,7 @@ export function DuelChat({
                 </button>
               ))}
             </div>
-            <div class="chat-ring-phrases">
+            <div class={`chat-ring-phrases ${voice && short ? 'voice-short' : ''}`}>
               {phrases.slice(0, 2).map((t) => (
                 <button key={t} type="button" role="menuitem" data-say={t} class={`chat-phrase ${aim === t ? 'aim' : ''}`} onClick={() => quick(t)}>
                   {t}
@@ -494,9 +644,21 @@ export function DuelChat({
                 Slow down… a few seconds.
               </p>
             )}
+            {voiceRow}
           </div>
         </>
       )}
+      {voice ? (
+        <button ref={fab} class={`chat-fab voice m-${vmode} ${pressing ? 'pressing' : ''} at-${place} ${open || ring ? 'on' : ''} ${vinfo.live ? 'live' : ''} ${vinfo.speaking && hear ? 'heard' : ''} st-${vinfo.mic === 'denied' ? 'blocked' : vinfo.state}`} aria-label={vmode === 'ptt' ? `Voice chat: hold to talk, tap for emotes${unread ? `, ${unread} new` : ''}` : `Voice chat, open mic${link?.muted ? ' (muted)' : ''}: hold to hush, tap for emotes`} aria-pressed={vinfo.live} onPointerDown={micDown} onPointerUp={micUp} onPointerCancel={micCancel} onClick={micClick} onContextMenu={(e) => e.preventDefault()}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M12 2.5a3.5 3.5 0 0 0-3.5 3.5v6a3.5 3.5 0 0 0 7 0V6A3.5 3.5 0 0 0 12 2.5z" fill="currentColor" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" />
+            {vmode === 'open' && link?.muted && <path d="M4 3l16 18" stroke="#ff8a8a" stroke-width="2.6" stroke-linecap="round" />}
+          </svg>
+          <span class="voice-dot" aria-hidden="true">{vinfo.mic === 'denied' || vinfo.state === 'blocked' ? '✕' : vinfo.state === 'on' ? '✓' : '…'}</span>
+          {failed ? <span class="chat-badge" aria-label="A message wasn't sent">!</span> : unread > 0 && <span class="chat-badge">{unread > 9 ? '9+' : unread}</span>}
+        </button>
+      ) : (
       <button ref={fab} class={`chat-fab at-${place} ${open || ring ? 'on' : ''} ${holding ? 'holding' : ''}`} aria-label={unread ? `Chat, ${unread} new (hold for quick emotes)` : 'Chat (hold for quick emotes)'} aria-expanded={open} onClick={fabTap} onPointerDown={holdStart} onPointerUp={holdEnd} onPointerLeave={holdEnd} onPointerCancel={holdEnd} onContextMenu={(e) => e.preventDefault()}>
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor" />
@@ -510,13 +672,19 @@ export function DuelChat({
           </span>
         )}
       </button>
+      )}
       {/* the chat: in the duel it rises over your hand (the field and the turn controls stay in view and
           keep working), in the room it sits over the bottom, over the result screen at the top */}
       {open && (
         <div ref={sheet} class={`chat-sheet at-${place} ${up ? 'up' : ''} ${mini ? 'mini' : ''} ${peek ? 'peek' : ''}`} role="dialog" aria-label={`Chat with ${theirName}`} style={sheetStyle}>
           <div class="chat-head">
-            <span class={`chat-title ${hint ? 'hint' : ''}`}>{hint || `Chat with ${theirName}`}</span>
+            <span class={`chat-title ${hint ? 'hint' : ''} ${voice && vinfo.live ? 'live' : ''}`}>{hint || (voice && vinfo.live ? '🔴 LIVE · they hear you' : `Chat with ${theirName}`)}</span>
             {place === 'duel' && peekButton}
+            {!voiceOn && (
+              <button type="button" class="chat-voice" onClick={() => setVoiceMode('ptt')} aria-label="Turn on voice chat">
+                <span aria-hidden="true">🎙️</span>
+              </button>
+            )}
             {muteButton}
             <button class="chat-x" aria-label="Close chat" onClick={() => setOpen(false)}>
               ×
